@@ -17,6 +17,9 @@ config.json
 data/
 testdata/
 
+# Integration test scratch dir
+_itest/
+
 # IDE
 .idea/
 .vscode/
