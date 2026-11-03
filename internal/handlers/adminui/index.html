@@ -362,6 +362,55 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .hidden { display: none !important; }
+
+/* Progress bar */
+.progress-container {
+  margin-top: 16px;
+}
+.progress-bar-wrap {
+  width: 100%;
+  height: 28px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  position: relative;
+}
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+  transition: width 0.2s ease;
+  width: 0%;
+}
+.progress-bar-text {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  text-shadow: 0 0 4px rgba(0,0,0,0.7);
+}
+.progress-info {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.progress-speed {
+  color: var(--green);
+}
+.progress-file-name {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 </style>
 </head>
 <body>
@@ -889,14 +938,52 @@ async function uploadFilesStep() {
     fd.append('files', seg);
   }
 
-  toast('Загрузка файлов...', 'success');
-  const { status, data } = await apiAdmin('POST', '/api/admin/episodes/' + wizardState.episodeId + '/upload', fd);
-  if (status !== 200) { toast(data.error || 'Ошибка загрузки', 'error'); return; }
+  // calculate total size
+  let totalSize = 0;
+  if (wizardMaster) totalSize += wizardMaster.size;
+  if (wizardThumb) totalSize += wizardThumb.size;
+  for (const seg of wizardSegments) totalSize += seg.size;
 
-  toast('Файлы загружены: ' + data.files.length + ' шт.', 'success');
-
-  // show completion
+  // replace wizard content with progress UI
   const container = document.getElementById('addWizard');
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-body">
+        <h3 style="margin-bottom:8px">Загрузка файлов...</h3>
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
+          Всего: ${formatSize(totalSize)}, ${(wizardSegments.length + (wizardMaster?1:0) + (wizardThumb?1:0))} файл(ов)
+        </p>
+        <div id="progressArea"></div>
+      </div>
+    </div>
+  `;
+
+  renderProgressUI(document.getElementById('progressArea'), totalSize);
+
+  const { status, data } = await uploadWithProgress(
+    '/api/admin/episodes/' + wizardState.episodeId + '/upload',
+    fd, authToken,
+    (p) => updateProgressUI(p.percent, p.loaded, p.total, p.speedMBs)
+  );
+
+  if (status !== 200) {
+    toast(data.error || 'Ошибка загрузки', 'error');
+    container.innerHTML = `
+      <div class="card">
+        <div class="card-body" style="text-align:center;padding:40px">
+          <div style="font-size:48px;color:var(--red)">&#10007;</div>
+          <h3 style="margin-top:12px">Ошибка загрузки</h3>
+          <p style="color:var(--text-muted);margin-top:8px">${escapeHtml(data.error || 'Unknown error')}</p>
+          <div style="margin-top:20px">
+            <button class="btn" onclick="wizardState.step=4; renderWizard()">&#8592; Назад</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // success
   container.innerHTML = `
     <div class="card">
       <div class="card-body" style="text-align:center;padding:40px">
@@ -1142,8 +1229,11 @@ async function doUploadHls(episodeId, btn) {
     return;
   }
 
-  btn.disabled = true;
-  btn.textContent = 'Загрузка...';
+  // calculate total size
+  let totalSize = 0;
+  if (window._exMaster) totalSize += window._exMaster.size;
+  if (window._exThumb) totalSize += window._exThumb.size;
+  for (const seg of window._exSegments) totalSize += seg.size;
 
   const fd = new FormData();
   if (window._exMaster) fd.append('master', window._exMaster);
@@ -1152,11 +1242,37 @@ async function doUploadHls(episodeId, btn) {
     fd.append('files', seg);
   }
 
-  const { status, data } = await apiAdmin('POST', '/api/admin/episodes/' + episodeId + '/upload', fd);
+  // replace modal body with progress
+  const modalBody = btn.closest('.modal').querySelector('.modal-body');
+  const modalFooter = btn.closest('.modal').querySelector('.modal-footer');
+  modalFooter.style.display = 'none';
+  modalBody.innerHTML = `
+    <h3 style="margin-bottom:8px">Загрузка файлов...</h3>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
+      Всего: ${formatSize(totalSize)}, ${(window._exSegments.length + (window._exMaster?1:0) + (window._exThumb?1:0))} файл(ов)
+    </p>
+    <div id="progressArea"></div>
+  `;
+
+  renderProgressUI(document.getElementById('progressArea'), totalSize);
+
+  const { status, data } = await uploadWithProgress(
+    '/api/admin/episodes/' + episodeId + '/upload',
+    fd, authToken,
+    (p) => updateProgressUI(p.percent, p.loaded, p.total, p.speedMBs)
+  );
+
   if (status !== 200) {
     toast(data.error || 'Ошибка загрузки', 'error');
-    btn.disabled = false;
-    btn.textContent = 'Загрузить';
+    modalBody.innerHTML = `
+      <div style="text-align:center;padding:20px">
+        <div style="font-size:36px;color:var(--red)">&#10007;</div>
+        <h3 style="margin-top:8px">Ошибка загрузки</h3>
+        <p style="color:var(--text-muted);margin-top:8px;font-size:13px">${escapeHtml(data.error || 'Unknown error')}</p>
+      </div>
+    `;
+    modalFooter.style.display = '';
+    modalFooter.innerHTML = `<button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button>`;
     return;
   }
 
@@ -1164,6 +1280,102 @@ async function doUploadHls(episodeId, btn) {
   document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
   if (window._currentDetailSeriesId) {
     showSeriesDetail(window._currentDetailSeriesId);
+  }
+}
+
+// ---- Upload with progress ----
+// Returns a Promise that resolves to { status, data }
+// onProgress callback receives: { loaded, total, percent, speedMBs, fileName }
+function uploadWithProgress(path, formData, authToken, onProgress) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', baseUrl + path);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + authToken);
+
+    const startTime = Date.now();
+    let lastLoaded = 0;
+    let lastTime = startTime;
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (!e.lengthComputable) return;
+      const percent = Math.round((e.loaded / e.total) * 100);
+      const now = Date.now();
+      const elapsedSinceLast = (now - lastTime) / 1000;
+      let speedMBs = 0;
+      if (elapsedSinceLast > 0) {
+        const bytesSinceLast = e.loaded - lastLoaded;
+        speedMBs = (bytesSinceLast / 1024 / 1024) / elapsedSinceLast;
+      }
+      // smooth speed: update every ~500ms
+      if (now - lastTime > 300) {
+        lastLoaded = e.loaded;
+        lastTime = now;
+      }
+      if (onProgress) {
+        onProgress({
+          loaded: e.loaded,
+          total: e.total,
+          percent: percent,
+          speedMBs: speedMBs,
+        });
+      }
+    });
+
+    xhr.addEventListener('load', () => {
+      try {
+        const data = JSON.parse(xhr.responseText);
+        resolve({ status: xhr.status, data: data });
+      } catch (e) {
+        resolve({ status: xhr.status, data: { error: 'Invalid response' } });
+      }
+    });
+
+    xhr.addEventListener('error', () => {
+      resolve({ status: 0, data: { error: 'Network error' } });
+    });
+
+    xhr.addEventListener('abort', () => {
+      resolve({ status: 0, data: { error: 'Upload aborted' } });
+    });
+
+    xhr.send(formData);
+  });
+}
+
+// Render progress UI inside a container element
+function renderProgressUI(container, totalSize) {
+  container.innerHTML = `
+    <div class="progress-container">
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="progFill" style="width:0%"></div>
+        <div class="progress-bar-text" id="progText">0%</div>
+      </div>
+      <div class="progress-info">
+        <span id="progBytes">0 B / ${formatSize(totalSize)}</span>
+        <span class="progress-speed" id="progSpeed"></span>
+      </div>
+    </div>
+  `;
+}
+
+function updateProgressUI(percent, loaded, total, speedMBs) {
+  const fill = document.getElementById('progFill');
+  const text = document.getElementById('progText');
+  const bytes = document.getElementById('progBytes');
+  const speed = document.getElementById('progSpeed');
+  if (fill) fill.style.width = percent + '%';
+  if (text) text.textContent = percent + '%';
+  if (bytes) bytes.textContent = formatSize(loaded) + ' / ' + formatSize(total);
+  if (speed) {
+    if (speedMBs > 0) {
+      if (speedMBs >= 1) {
+        speed.textContent = speedMBs.toFixed(1) + ' MB/s';
+      } else {
+        speed.textContent = (speedMBs * 1024).toFixed(0) + ' KB/s';
+      }
+    } else {
+      speed.textContent = '';
+    }
   }
 }
 
