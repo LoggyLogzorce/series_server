@@ -559,9 +559,14 @@ async function showSeriesDetail(id) {
 
   // load episodes for each season
   const seasonsWithEps = [];
+  window._seasonCache = window._seasonCache || {};
+  window._episodeCache = window._episodeCache || {};
   for (const season of seasons) {
     const eps = await apiGet('/api/seasons/' + season.id + '/episodes');
-    seasonsWithEps.push({ ...season, episodes: Array.isArray(eps) ? eps : [] });
+    const epArr = Array.isArray(eps) ? eps : [];
+    seasonsWithEps.push({ ...season, episodes: epArr });
+    window._seasonCache[season.id] = season;
+    epArr.forEach(ep => { window._episodeCache[ep.id] = ep; });
   }
 
   const modal = document.createElement('div');
@@ -593,6 +598,7 @@ async function showSeriesDetail(id) {
                 <div style="display:flex;gap:6px;align-items:center">
                   <span class="badge badge-green">${season.episodes.length} серий</span>
                   <button class="btn btn-sm btn-primary" onclick="addEpisodeToExisting(${season.id})">&#10133; Серия</button>
+                  <button class="btn btn-sm" onclick="editSeasonMetadata(${season.id})">&#9998; Изменить</button>
                 </div>
               </div>
               ${season.episodes.map(ep => `
@@ -607,6 +613,7 @@ async function showSeriesDetail(id) {
                       ${ep.hlsMasterPath ? '' : `<button class="btn btn-sm" onclick="uploadHlsToExisting(${ep.id})">&#8593; Загрузить HLS</button>`}
                       <button class="btn btn-sm" onclick="replaceEpisodePoster(${ep.id})">&#128247; Обложка</button>
                       <button class="btn btn-sm" onclick="addFragmentsToExisting(${ep.id})">&#43; Фрагменты</button>
+                      <button class="btn btn-sm" onclick="editEpisodeMetadata(${ep.id})">&#9998; Изменить</button>
                       <span class="tree-meta">${formatDuration(ep.duration)}</span>
                     </div>
                   </div>
@@ -768,6 +775,130 @@ async function saveSeriesMetadata(id, btn) {
   const { status, data } = await apiAdmin('PUT', '/api/admin/series/' + id, payload);
   if (status === 200) {
     toast('Метаданные обновлены', 'success');
+    document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+    if (window._currentDetailSeriesId) showSeriesDetail(window._currentDetailSeriesId);
+  } else {
+    toast(data.error || 'Ошибка сохранения', 'error');
+    btn.disabled = false;
+  }
+}
+
+// ---- Edit season metadata ----
+function editSeasonMetadata(id) {
+  const season = (window._seasonCache && window._seasonCache[id]) || null;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:460px">
+      <div class="modal-header">
+        <h3>Изменить сезон</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Номер сезона *</label>
+          <input class="form-input" id="edit-seasonNum" type="number" min="1">
+        </div>
+        <div class="form-group">
+          <label>Название сезона</label>
+          <input class="form-input" id="edit-seasonTitle">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="saveSeasonMetadata(${id}, this)">Сохранить</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  if (season) {
+    modal.querySelector('#edit-seasonNum').value = season.seasonNumber || '';
+    modal.querySelector('#edit-seasonTitle').value = season.title || '';
+  }
+}
+
+async function saveSeasonMetadata(id, btn) {
+  const seasonNumber = parseInt(document.getElementById('edit-seasonNum').value, 10);
+  if (!seasonNumber || seasonNumber < 1) { toast('Номер сезона обязателен', 'error'); return; }
+  const payload = {
+    seasonNumber,
+    title: document.getElementById('edit-seasonTitle').value.trim()
+  };
+  btn.disabled = true;
+  const { status, data } = await apiAdmin('PUT', '/api/admin/seasons/' + id, payload);
+  if (status === 200) {
+    toast('Сезон обновлён', 'success');
+    document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+    if (window._currentDetailSeriesId) showSeriesDetail(window._currentDetailSeriesId);
+  } else {
+    toast(data.error || 'Ошибка сохранения', 'error');
+    btn.disabled = false;
+  }
+}
+
+// ---- Edit episode metadata ----
+function editEpisodeMetadata(id) {
+  const ep = (window._episodeCache && window._episodeCache[id]) || null;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:480px">
+      <div class="modal-header">
+        <h3>Изменить серию</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Номер серии *</label>
+            <input class="form-input" id="edit-epNum" type="number" min="1">
+          </div>
+          <div class="form-group">
+            <label>Длительность (сек)</label>
+            <input class="form-input" id="edit-epDuration" type="number" step="0.1">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Название *</label>
+          <input class="form-input" id="edit-epTitle">
+        </div>
+        <div class="form-group">
+          <label>Описание</label>
+          <textarea class="form-textarea" id="edit-epDescription"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="saveEpisodeMetadata(${id}, this)">Сохранить</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  if (ep) {
+    modal.querySelector('#edit-epNum').value = ep.episodeNumber || '';
+    modal.querySelector('#edit-epDuration').value = ep.duration || '';
+    modal.querySelector('#edit-epTitle').value = ep.title || '';
+    modal.querySelector('#edit-epDescription').value = ep.description || '';
+  }
+}
+
+async function saveEpisodeMetadata(id, btn) {
+  const episodeNumber = parseInt(document.getElementById('edit-epNum').value, 10);
+  if (!episodeNumber || episodeNumber < 1) { toast('Номер серии обязателен', 'error'); return; }
+  const title = document.getElementById('edit-epTitle').value.trim();
+  if (!title) { toast('Название обязательно', 'error'); return; }
+  const payload = {
+    episodeNumber,
+    title,
+    description: document.getElementById('edit-epDescription').value,
+    duration: parseFloat(document.getElementById('edit-epDuration').value) || 0
+  };
+  btn.disabled = true;
+  const { status, data } = await apiAdmin('PUT', '/api/admin/episodes/' + id, payload);
+  if (status === 200) {
+    toast('Серия обновлена', 'success');
     document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
     if (window._currentDetailSeriesId) showSeriesDetail(window._currentDetailSeriesId);
   } else {

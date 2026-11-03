@@ -55,6 +55,20 @@ type UpdateSeriesInput struct {
 	Genre       *string `json:"genre"`
 }
 
+// UpdateSeasonInput holds the optional fields to update on an existing season.
+type UpdateSeasonInput struct {
+	SeasonNumber *int    `json:"seasonNumber"`
+	Title        *string `json:"title"`
+}
+
+// UpdateEpisodeInput holds the optional fields to update on an existing episode.
+type UpdateEpisodeInput struct {
+	EpisodeNumber *int     `json:"episodeNumber"`
+	Title         *string  `json:"title"`
+	Description   *string  `json:"description"`
+	Duration      *float64 `json:"duration"`
+}
+
 type CreateEpisodeInput struct {
 	SeasonID      int64   `json:"seasonId"`
 	EpisodeNumber int     `json:"episodeNumber"`

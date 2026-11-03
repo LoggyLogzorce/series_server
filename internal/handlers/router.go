@@ -185,9 +185,19 @@ func (h *Handler) handleAdminSeriesItem(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleAdminSeasons(w http.ResponseWriter, r *http.Request) {
 	// /api/admin/seasons/{id}/episodes → POST
+	// /api/admin/seasons/{id}          → PUT
 	path := strings.Trim(r.URL.Path, "/")
 	parts := strings.Split(path, "/")
-	// ["api", "admin", "seasons", "{id}", "episodes"]
+	// ["api", "admin", "seasons", "{id}" (, "episodes")]
+
+	if len(parts) == 4 {
+		if r.Method == http.MethodPut {
+			h.UpdateSeason(w, r)
+			return
+		}
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
 
 	if len(parts) == 5 && parts[4] == "episodes" {
 		if r.Method == http.MethodPost {
@@ -207,6 +217,15 @@ func (h *Handler) handleAdminEpisodes(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(r.URL.Path, "/")
 	parts := strings.Split(path, "/")
 	// ["api", "admin", "episodes", "{id}", "upload" | "segments"]
+
+	if len(parts) == 4 {
+		if r.Method == http.MethodPut {
+			h.UpdateEpisode(w, r)
+			return
+		}
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
 
 	if len(parts) == 5 && (parts[4] == "upload" || parts[4] == "segments" || parts[4] == "poster") {
 		if r.Method == http.MethodPost {

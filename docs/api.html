@@ -204,6 +204,8 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <li><a href="#update-series">PUT /api/admin/series/{id}</a></li>
 <li><a href="#create-season">POST /api/admin/series/{id}/seasons</a></li>
 <li><a href="#create-episode">POST /api/admin/seasons/{id}/episodes</a></li>
+<li><a href="#update-season">PUT /api/admin/seasons/{id}</a></li>
+<li><a href="#update-episode">PUT /api/admin/episodes/{id}</a></li>
 <li><a href="#upload-files">POST /api/admin/episodes/{id}/upload</a></li>
 <li><a href="#append-segments">POST /api/admin/episodes/{id}/segments</a></li>
 <li><a href="#upload-episode-poster">POST /api/admin/episodes/{id}/poster</a></li>
@@ -750,6 +752,97 @@ String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
   "duration": 58,
   "hlsMasterPath": ""
 }</pre>
+</div>
+</div>
+
+<!-- PUT /api/admin/seasons/{id} -->
+<div class="endpoint" id="update-season">
+<div class="endpoint-header">
+<span class="method PUT">PUT</span>
+<span class="path">/api/admin/seasons/<span class="param">{id}</span></span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Обновляет метаданные существующего сезона. Можно передать любую комбинацию полей — обновляются только переданные.</p>
+<p><b>Content-Type:</b> <code class="inline-code">application/json</code></p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сезона</td></tr>
+</table>
+</div>
+
+<h4>Тело запроса (JSON, все поля опциональны)</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>seasonNumber</code></td><td>int</td><td>Номер сезона (должен быть &ge; 1, если передан)</td></tr>
+<tr><td><code>title</code></td><td>string</td><td>Название сезона</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X PUT http://localhost:8080/api/admin/seasons/1 \
+  -H "Authorization: Bearer my-secret-token" \
+  -H "Content-Type: application/json" \
+  -d '{"seasonNumber":2,"title":"Season Two"}'</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"id":1,"seriesId":1,"seasonNumber":2,"title":"Season Two"}</pre>
+
+<h4>Ошибки</h4>
+<pre>404 {"error": "season not found"}             # сезон с таким id не существует
+400 {"error": "seasonNumber must be >= 1"}    # передан некорректный номер
+400 {"error": "no fields to update"}          # тело пустое / ни одного поля</pre>
+</div>
+</div>
+
+<!-- PUT /api/admin/episodes/{id} -->
+<div class="endpoint" id="update-episode">
+<div class="endpoint-header">
+<span class="method PUT">PUT</span>
+<span class="path">/api/admin/episodes/<span class="param">{id}</span></span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Обновляет метаданные существующей серии (эпизода). Можно передать любую комбинацию полей — обновляются только переданные.</p>
+<p><b>Content-Type:</b> <code class="inline-code">application/json</code></p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID эпизода</td></tr>
+</table>
+</div>
+
+<h4>Тело запроса (JSON, все поля опциональны)</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>episodeNumber</code></td><td>int</td><td>Номер серии (должен быть &ge; 1, если передан)</td></tr>
+<tr><td><code>title</code></td><td>string</td><td>Название (не может быть пустым, если передано)</td></tr>
+<tr><td><code>description</code></td><td>string</td><td>Описание</td></tr>
+<tr><td><code>duration</code></td><td>float</td><td>Длительность в секундах</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X PUT http://localhost:8080/api/admin/episodes/1 \
+  -H "Authorization: Bearer my-secret-token" \
+  -H "Content-Type: application/json" \
+  -d '{"episodeNumber":3,"title":"New Title","duration":1800}'</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"id":1,"seasonId":1,"episodeNumber":3,"title":"New Title","description":"","thumbnailPath":"","duration":1800,"hlsMasterPath":""}</pre>
+
+<h4>Ошибки</h4>
+<pre>404 {"error": "episode not found"}             # эпизод с таким id не существует
+400 {"error": "episodeNumber must be >= 1"}    # передан некорректный номер
+400 {"error": "title cannot be empty"}         # title передан пустым
+400 {"error": "no fields to update"}           # тело пустое / ни одного поля</pre>
 </div>
 </div>
 

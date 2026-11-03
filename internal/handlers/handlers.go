@@ -237,6 +237,138 @@ func (h *Handler) UpdateSeries(w http.ResponseWriter, r *http.Request) {
 	h.respondJSON(w, 200, s)
 }
 
+// PUT /api/admin/seasons/{id} — update season metadata (seasonNumber, title).
+// Only the provided fields are changed.
+func (h *Handler) UpdateSeason(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "seasons", "{id}"]
+	if len(parts) != 4 {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+	seasonID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid season id")
+		return
+	}
+
+	var exists int
+	if err := h.DB.QueryRow(`SELECT 1 FROM seasons WHERE id = ?`, seasonID).Scan(&exists); err == sql.ErrNoRows {
+		h.respondError(w, 404, "season not found")
+		return
+	} else if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var input models.UpdateSeasonInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+	if input.SeasonNumber != nil && *input.SeasonNumber < 1 {
+		h.respondError(w, 400, "seasonNumber must be >= 1")
+		return
+	}
+
+	setClauses := []string{}
+	args := []interface{}{}
+	if input.SeasonNumber != nil {
+		setClauses = append(setClauses, "season_number = ?")
+		args = append(args, *input.SeasonNumber)
+	}
+	if input.Title != nil {
+		setClauses = append(setClauses, "title = ?")
+		args = append(args, *input.Title)
+	}
+	if len(setClauses) == 0 {
+		h.respondError(w, 400, "no fields to update")
+		return
+	}
+	args = append(args, seasonID)
+	if _, err := h.DB.Exec(`UPDATE seasons SET `+strings.Join(setClauses, ", ")+` WHERE id = ?`, args...); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var s models.Season
+	h.DB.QueryRow(`SELECT id, series_id, season_number, title FROM seasons WHERE id = ?`, seasonID).
+		Scan(&s.ID, &s.SeriesID, &s.SeasonNumber, &s.Title)
+	h.respondJSON(w, 200, s)
+}
+
+// PUT /api/admin/episodes/{id} — update episode metadata
+// (episodeNumber, title, description, duration). Only provided fields change.
+func (h *Handler) UpdateEpisode(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "episodes", "{id}"]
+	if len(parts) != 4 {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+	episodeID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid episode id")
+		return
+	}
+
+	var exists int
+	if err := h.DB.QueryRow(`SELECT 1 FROM episodes WHERE id = ?`, episodeID).Scan(&exists); err == sql.ErrNoRows {
+		h.respondError(w, 404, "episode not found")
+		return
+	} else if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var input models.UpdateEpisodeInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+	if input.EpisodeNumber != nil && *input.EpisodeNumber < 1 {
+		h.respondError(w, 400, "episodeNumber must be >= 1")
+		return
+	}
+	if input.Title != nil && *input.Title == "" {
+		h.respondError(w, 400, "title cannot be empty")
+		return
+	}
+
+	setClauses := []string{}
+	args := []interface{}{}
+	if input.EpisodeNumber != nil {
+		setClauses = append(setClauses, "episode_number = ?")
+		args = append(args, *input.EpisodeNumber)
+	}
+	if input.Title != nil {
+		setClauses = append(setClauses, "title = ?")
+		args = append(args, *input.Title)
+	}
+	if input.Description != nil {
+		setClauses = append(setClauses, "description = ?")
+		args = append(args, *input.Description)
+	}
+	if input.Duration != nil {
+		setClauses = append(setClauses, "duration = ?")
+		args = append(args, *input.Duration)
+	}
+	if len(setClauses) == 0 {
+		h.respondError(w, 400, "no fields to update")
+		return
+	}
+	args = append(args, episodeID)
+	if _, err := h.DB.Exec(`UPDATE episodes SET `+strings.Join(setClauses, ", ")+` WHERE id = ?`, args...); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var e models.Episode
+	h.DB.QueryRow(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path FROM episodes WHERE id = ?`, episodeID).
+		Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath)
+	h.respondJSON(w, 200, e)
+}
+
 // POST /api/admin/series/{id}/seasons — create a season
 func (h *Handler) CreateSeason(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
