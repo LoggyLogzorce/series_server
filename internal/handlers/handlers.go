@@ -1,0 +1,509 @@
+package handlers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"series_server/internal/models"
+)
+
+type Handler struct {
+	DB       *sql.DB
+	MediaDir string
+}
+
+func New(db *sql.DB, mediaDir string) *Handler {
+	return &Handler{DB: db, MediaDir: mediaDir}
+}
+
+// ---- helpers ----
+
+func (h *Handler) respondJSON(w http.ResponseWriter, code int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(data)
+}
+
+func (h *Handler) respondError(w http.ResponseWriter, code int, msg string) {
+	h.respondJSON(w, code, map[string]string{"error": msg})
+}
+
+// ---- Public read API ----
+
+// GET /api/series — list all series
+func (h *Handler) ListSeries(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.DB.Query(`SELECT id, title, description, poster_path, year, genre, created_at FROM series ORDER BY title`)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+
+	var list []models.Series
+	for rows.Next() {
+		var s models.Series
+		if err := rows.Scan(&s.ID, &s.Title, &s.Description, &s.PosterPath, &s.Year, &s.Genre, &s.CreatedAt); err != nil {
+			h.respondError(w, 500, err.Error())
+			return
+		}
+		list = append(list, s)
+	}
+	if list == nil {
+		list = []models.Series{}
+	}
+	h.respondJSON(w, 200, list)
+}
+
+// GET /api/series/{id} — series detail with seasons
+func (h *Handler) GetSeries(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/series/"), 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid series id")
+		return
+	}
+
+	var s models.Series
+	err = h.DB.QueryRow(`SELECT id, title, description, poster_path, year, genre, created_at FROM series WHERE id = ?`, id).
+		Scan(&s.ID, &s.Title, &s.Description, &s.PosterPath, &s.Year, &s.Genre, &s.CreatedAt)
+	if err == sql.ErrNoRows {
+		h.respondError(w, 404, "series not found")
+		return
+	}
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	// load seasons
+	seasons, err := h.getSeasons(id)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	h.respondJSON(w, 200, map[string]interface{}{
+		"series":  s,
+		"seasons": seasons,
+	})
+}
+
+// GET /api/seasons/{id}/episodes — list episodes for a season
+func (h *Handler) ListEpisodes(w http.ResponseWriter, r *http.Request) {
+	// path: /api/seasons/{id}/episodes
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "seasons", "{id}", "episodes"]
+	if len(parts) != 4 || parts[3] != "episodes" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	seasonID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid season id")
+		return
+	}
+
+	rows, err := h.DB.Query(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
+		FROM episodes WHERE season_id = ? ORDER BY episode_number`, seasonID)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+
+	var list []models.Episode
+	for rows.Next() {
+		var e models.Episode
+		if err := rows.Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath); err != nil {
+			h.respondError(w, 500, err.Error())
+			return
+		}
+		list = append(list, e)
+	}
+	if list == nil {
+		list = []models.Episode{}
+	}
+	h.respondJSON(w, 200, list)
+}
+
+// ---- Admin write API ----
+
+// POST /api/admin/series — create a series
+func (h *Handler) CreateSeries(w http.ResponseWriter, r *http.Request) {
+	var input models.CreateSeriesInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+	if input.Title == "" {
+		h.respondError(w, 400, "title is required")
+		return
+	}
+
+	res, err := h.DB.Exec(`INSERT INTO series (title, description, year, genre) VALUES (?, ?, ?, ?)`,
+		input.Title, input.Description, input.Year, input.Genre)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+	id, _ := res.LastInsertId()
+
+	var s models.Series
+	h.DB.QueryRow(`SELECT id, title, description, poster_path, year, genre, created_at FROM series WHERE id = ?`, id).
+		Scan(&s.ID, &s.Title, &s.Description, &s.PosterPath, &s.Year, &s.Genre, &s.CreatedAt)
+
+	h.respondJSON(w, 201, s)
+}
+
+// POST /api/admin/series/{id}/seasons — create a season
+func (h *Handler) CreateSeason(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "series", "{id}", "seasons"]
+	if len(parts) != 5 || parts[4] != "seasons" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	seriesID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid series id")
+		return
+	}
+
+	var input models.CreateSeasonInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+
+	input.SeriesID = seriesID
+	if input.SeasonNumber == 0 {
+		h.respondError(w, 400, "seasonNumber is required")
+		return
+	}
+
+	res, err := h.DB.Exec(`INSERT INTO seasons (series_id, season_number, title) VALUES (?, ?, ?)`,
+		input.SeriesID, input.SeasonNumber, input.Title)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+	id, _ := res.LastInsertId()
+
+	var s models.Season
+	h.DB.QueryRow(`SELECT id, series_id, season_number, title FROM seasons WHERE id = ?`, id).
+		Scan(&s.ID, &s.SeriesID, &s.SeasonNumber, &s.Title)
+
+	h.respondJSON(w, 201, s)
+}
+
+// POST /api/admin/seasons/{id}/episodes — create an episode (without media yet)
+func (h *Handler) CreateEpisode(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "seasons", "{id}", "episodes"]
+	if len(parts) != 5 || parts[4] != "episodes" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	seasonID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid season id")
+		return
+	}
+
+	var input models.CreateEpisodeInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+
+	input.SeasonID = seasonID
+	if input.EpisodeNumber == 0 {
+		h.respondError(w, 400, "episodeNumber is required")
+		return
+	}
+
+	res, err := h.DB.Exec(`INSERT INTO episodes (season_id, episode_number, title, description, duration)
+		VALUES (?, ?, ?, ?, ?)`,
+		input.SeasonID, input.EpisodeNumber, input.Title, input.Description, input.Duration)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+	id, _ := res.LastInsertId()
+
+	var e models.Episode
+	h.DB.QueryRow(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
+		FROM episodes WHERE id = ?`, id).
+		Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath)
+
+	h.respondJSON(w, 201, e)
+}
+
+// POST /api/admin/episodes/{id}/upload — multipart upload of HLS files
+// Form fields:
+//   - "master": the .m3u8 playlist file (optional if segment playlist)
+//   - "files": one or more segment files (.ts, .m4s, .m3u8)
+//   - "thumbnail": optional poster/thumbnail image
+//
+// Files are stored at: {MediaDir}/series_{seriesID}/season_{seasonID}/episode_{episodeID}/
+func (h *Handler) UploadEpisodeFiles(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "episodes", "{id}", "upload"]
+	if len(parts) != 5 || parts[4] != "upload" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	episodeID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid episode id")
+		return
+	}
+
+	// get season_id and series_id for building directory path
+	var seasonID int64
+	row := h.DB.QueryRow(`SELECT season_id FROM episodes WHERE id = ?`, episodeID)
+	err = row.Scan(&seasonID)
+	if err == sql.ErrNoRows {
+		h.respondError(w, 404, "episode not found")
+		return
+	}
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var seriesID int64
+	err = h.DB.QueryRow(`SELECT series_id FROM seasons WHERE id = ?`, seasonID).Scan(&seriesID)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	// build storage dir
+	epDir := filepath.Join(h.MediaDir,
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seasonID),
+		fmt.Sprintf("episode_%d", episodeID),
+	)
+	if err := os.MkdirAll(epDir, 0755); err != nil {
+		h.respondError(w, 500, "cannot create episode dir: "+err.Error())
+		return
+	}
+
+	// parse multipart: 32 MB max in memory, rest goes to disk
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		h.respondError(w, 400, "cannot parse multipart: "+err.Error())
+		return
+	}
+
+	uploadedFiles := []string{}
+
+	// save master playlist
+	if masterFile, masterHeader, err := r.FormFile("master"); err == nil {
+		defer masterFile.Close()
+		dstPath := filepath.Join(epDir, masterHeader.Filename)
+		if err := saveFile(masterFile, dstPath); err != nil {
+			h.respondError(w, 500, "cannot save master: "+err.Error())
+			return
+		}
+		uploadedFiles = append(uploadedFiles, masterHeader.Filename)
+
+		// update episode with master path (relative to media dir)
+		relPath := filepath.ToSlash(filepath.Join(
+			fmt.Sprintf("series_%d", seriesID),
+			fmt.Sprintf("season_%d", seasonID),
+			fmt.Sprintf("episode_%d", episodeID),
+			masterHeader.Filename,
+		))
+		h.DB.Exec(`UPDATE episodes SET hls_master_path = ? WHERE id = ?`, relPath, episodeID)
+
+		// record in episode_files
+		h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) VALUES (?, ?, 'master')`,
+			episodeID, masterHeader.Filename)
+	}
+
+	// save thumbnail
+	if thumbFile, thumbHeader, err := r.FormFile("thumbnail"); err == nil {
+		defer thumbFile.Close()
+		dstPath := filepath.Join(epDir, thumbHeader.Filename)
+		if err := saveFile(thumbFile, dstPath); err != nil {
+			h.respondError(w, 500, "cannot save thumbnail: "+err.Error())
+			return
+		}
+		uploadedFiles = append(uploadedFiles, thumbHeader.Filename)
+
+		relPath := filepath.ToSlash(filepath.Join(
+			fmt.Sprintf("series_%d", seriesID),
+			fmt.Sprintf("season_%d", seasonID),
+			fmt.Sprintf("episode_%d", episodeID),
+			thumbHeader.Filename,
+		))
+		h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
+	}
+
+	// save segment files
+	if files := r.MultipartForm.File["files"]; len(files) > 0 {
+		for _, fileHeader := range files {
+			file, err := fileHeader.Open()
+			if err != nil {
+				h.respondError(w, 500, "cannot open file "+fileHeader.Filename+": "+err.Error())
+				return
+			}
+			dstPath := filepath.Join(epDir, fileHeader.Filename)
+			if err := saveFile(file, dstPath); err != nil {
+				file.Close()
+				h.respondError(w, 500, "cannot save "+fileHeader.Filename+": "+err.Error())
+				return
+			}
+			file.Close()
+			uploadedFiles = append(uploadedFiles, fileHeader.Filename)
+
+			h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) VALUES (?, ?, 'segment')`,
+				episodeID, fileHeader.Filename)
+		}
+	}
+
+	// return updated episode
+	var e models.Episode
+	h.DB.QueryRow(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
+		FROM episodes WHERE id = ?`, episodeID).
+		Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath)
+
+	h.respondJSON(w, 200, map[string]interface{}{
+		"episode": e,
+		"files":   uploadedFiles,
+	})
+}
+
+// POST /api/admin/series/{id}/poster — upload poster for a series
+func (h *Handler) UploadPoster(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "series", "{id}", "poster"]
+	if len(parts) != 5 || parts[4] != "poster" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	seriesID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid series id")
+		return
+	}
+
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		h.respondError(w, 400, "cannot parse multipart: "+err.Error())
+		return
+	}
+
+	file, header, err := r.FormFile("poster")
+	if err != nil {
+		h.respondError(w, 400, "poster file is required")
+		return
+	}
+	defer file.Close()
+
+	posterDir := filepath.Join(h.MediaDir, fmt.Sprintf("series_%d", seriesID))
+	if err := os.MkdirAll(posterDir, 0755); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	dstPath := filepath.Join(posterDir, header.Filename)
+	if err := saveFile(file, dstPath); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	relPath := filepath.ToSlash(filepath.Join(fmt.Sprintf("series_%d", seriesID), header.Filename))
+	h.DB.Exec(`UPDATE series SET poster_path = ? WHERE id = ?`, relPath, seriesID)
+
+	h.respondJSON(w, 200, map[string]string{"posterPath": relPath})
+}
+
+// DELETE /api/admin/series/{id} — delete a series and all its files
+func (h *Handler) DeleteSeries(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "series", "{id}"]
+	if len(parts) != 4 {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	seriesID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid series id")
+		return
+	}
+
+	// check existence
+	var exists int
+	err = h.DB.QueryRow(`SELECT 1 FROM series WHERE id = ?`, seriesID).Scan(&exists)
+	if err == sql.ErrNoRows {
+		h.respondError(w, 404, "series not found")
+		return
+	}
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	// delete media directory for this series
+	seriesDir := filepath.Join(h.MediaDir, fmt.Sprintf("series_%d", seriesID))
+	if err := os.RemoveAll(seriesDir); err != nil {
+		// log but don't fail — db deletion is more important
+		fmt.Printf("warning: cannot remove media dir %s: %v\n", seriesDir, err)
+	}
+
+	// delete from DB (cascading will handle seasons, episodes, files)
+	_, err = h.DB.Exec(`DELETE FROM series WHERE id = ?`, seriesID)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	h.respondJSON(w, 200, map[string]string{"status": "deleted"})
+}
+
+// ---- internal helpers ----
+
+func (h *Handler) getSeasons(seriesID int64) ([]models.Season, error) {
+	rows, err := h.DB.Query(`SELECT id, series_id, season_number, title FROM seasons WHERE series_id = ? ORDER BY season_number`, seriesID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []models.Season
+	for rows.Next() {
+		var s models.Season
+		if err := rows.Scan(&s.ID, &s.SeriesID, &s.SeasonNumber, &s.Title); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	if list == nil {
+		list = []models.Season{}
+	}
+	return list, nil
+}
+
+func saveFile(src io.Reader, dstPath string) error {
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return err
+	}
+	defer dst.Close()
+
+	_, err = io.Copy(dst, src)
+	return err
+}

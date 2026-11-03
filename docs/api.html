@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Series Server API Reference</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-card: #161b22;
+  --bg-code: #1c2128;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-muted: #8b949e;
+  --accent: #58a6ff;
+  --accent-green: #3fb950;
+  --accent-red: #f85149;
+  --accent-orange: #d29922;
+  --accent-purple: #bc8cff;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  font-size: 14px;
+}
+.container { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 32px 0;
+  margin-bottom: 32px;
+}
+header h1 { font-size: 28px; font-weight: 600; }
+header .subtitle { color: var(--text-muted); margin-top: 8px; }
+.toc {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px 24px;
+  margin-bottom: 40px;
+}
+.toc h3 { font-size: 13px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; margin-bottom: 12px; }
+.toc ul { list-style: none; }
+.toc li { padding: 3px 0; }
+.toc a { color: var(--accent); text-decoration: none; font-size: 13px; }
+.toc a:hover { text-decoration: underline; }
+.toc .group { margin-top: 16px; }
+.toc .group-label { color: var(--text-muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+
+.endpoint {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0;
+  margin-bottom: 32px;
+  overflow: hidden;
+}
+.endpoint-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.method {
+  font-family: 'SF Mono', Monaco, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.method.GET { background: rgba(63,185,80,0.15); color: var(--accent-green); border: 1px solid rgba(63,185,80,0.3); }
+.method.POST { background: rgba(88,166,255,0.15); color: var(--accent); border: 1px solid rgba(88,166,255,0.3); }
+.method.DELETE { background: rgba(248,81,73,0.15); color: var(--accent-red); border: 1px solid rgba(248,81,73,0.3); }
+.path {
+  font-family: 'SF Mono', Monaco, monospace;
+  font-size: 14px;
+  color: var(--text);
+}
+.path .param { color: var(--accent-orange); }
+.auth-badge {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.auth-badge.yes { background: rgba(248,81,73,0.1); color: var(--accent-red); border: 1px solid rgba(248,81,73,0.2); }
+.auth-badge.no { background: rgba(63,185,80,0.1); color: var(--accent-green); border: 1px solid rgba(63,185,80,0.2); }
+.endpoint-body { padding: 20px; }
+.endpoint-body h4 {
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+  margin-top: 20px;
+}
+.endpoint-body h4:first-child { margin-top: 0; }
+.endpoint-body p { color: var(--text); margin-bottom: 8px; }
+pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+code { font-family: 'SF Mono', Monaco, 'Courier New', monospace; }
+.inline-code {
+  background: var(--bg-code);
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+}
+.table-wrap { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table th {
+  text-align: left;
+  padding: 8px 12px;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 12px;
+}
+table td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+table td code { font-size: 13px; }
+.type-int { color: var(--accent-purple); }
+.type-string { color: var(--accent-green); }
+.type-float { color: var(--accent-orange); }
+.type-bool { color: var(--accent-red); }
+.section-divider {
+  border-top: 1px solid var(--border);
+  margin: 40px 0;
+}
+.section-title {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.note {
+  background: rgba(88,166,255,0.05);
+  border: 1px solid rgba(88,166,255,0.2);
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.note.warn {
+  background: rgba(210,153,34,0.05);
+  border-color: rgba(210,153,34,0.2);
+}
+footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px; color: var(--text-muted); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+<div class="container">
+<h1>Series Server — API Reference</h1>
+<div class="subtitle">REST API для домашнего кинотеатра. Сервер на Go, клиент на Flutter (Android TV).</div>
+</div>
+</header>
+
+<div class="container">
+
+<div class="toc">
+<h3>Содержание</h3>
+<ul>
+<li><a href="#conventions">Конвенции</a></li>
+<li><a href="#auth">Аутентификация</a></li>
+<li><a href="#models">Модели данных</a></li>
+
+<div class="group">
+<div class="group-label">Чтение (без auth)</div>
+<li><a href="#get-series-list">GET /api/series</a></li>
+<li><a href="#get-series-detail">GET /api/series/{id}</a></li>
+<li><a href="#get-episodes">GET /api/seasons/{id}/episodes</a></li>
+<li><a href="#media">GET /media/...</a></li>
+</div>
+
+<div class="group">
+<div class="group-label">Управление (auth)</div>
+<li><a href="#create-series">POST /api/admin/series</a></li>
+<li><a href="#create-season">POST /api/admin/series/{id}/seasons</a></li>
+<li><a href="#create-episode">POST /api/admin/seasons/{id}/episodes</a></li>
+<li><a href="#upload-files">POST /api/admin/episodes/{id}/upload</a></li>
+<li><a href="#upload-poster">POST /api/admin/series/{id}/poster</a></li>
+<li><a href="#delete-series">DELETE /api/admin/series/{id}</a></li>
+</div>
+
+<div class="group">
+<div class="group-label">Прочее</div>
+<li><a href="#errors">Коды ошибок</a></li>
+<li><a href="#flutter-flow">Типичный flow для Flutter</a></li>
+</div>
+</ul>
+</div>
+
+<!-- ============ CONVENTIONS ============ -->
+<h2 class="section-title" id="conventions">Конвенции</h2>
+
+<div class="endpoint">
+<div class="endpoint-body">
+<p>Базовый URL: <code class="inline-code">http://{host}:{port}</code></p>
+<p>Все API-эндпоинты начинаются с <code class="inline-code">/api/</code>.</p>
+<p>Все ответы — <code class="inline-code">application/json</code> (кроме статических файлов).</p>
+<p>Все пути в ответах (posterPath, thumbnailPath, hlsMasterPath) — относительные от корня сервера. Полный URL = <code class="inline-code">{baseUrl}/media/{path}</code>.</p>
+
+<h4>Формат дат</h4>
+<p><code class="inline-code">createdAt</code> — строка в формате SQLite: <code class="inline-code">YYYY-MM-DD HH:MM:SS</code> (UTC).</p>
+
+<h4>Числовые ID</h4>
+<p>Все ID — целые числа (int64). В JSON передаются как числа.</p>
+</div>
+</div>
+
+<!-- ============ AUTH ============ -->
+<h2 class="section-title" id="auth">Аутентификация</h2>
+
+<div class="endpoint">
+<div class="endpoint-body">
+<p>Admin-эндпоинты (<code class="inline-code">/api/admin/*</code>) требуют API-токен.</p>
+<p>Токен передаётся в заголовке:</p>
+<pre>Authorization: Bearer &lt;token&gt;</pre>
+<p>Токен задаётся в <code class="inline-code">config.json</code> → <code class="inline-code">auth.apiToken</code>.</p>
+<p>Если токен пустой — admin-эндпоинты открыты (не рекомендуется).</p>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/series \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer my-secret-token" \
+  -d '{"title":"Breaking Bad","year":2008}'</pre>
+
+<div class="note warn">
+<b>Внимание:</b> Токен общий для всех admin-операций. В клиентском (Flutter) приложении
+токен использовать <b>не нужно</b> — оно работает только с read-эндпоинтами.
+Загрузкой и удалением управляет отдельный скрипт/утилита на компьютере, где
+производится сегментирование.
+</div>
+</div>
+</div>
+
+<!-- ============ MODELS ============ -->
+<h2 class="section-title" id="models">Модели данных</h2>
+
+<div class="endpoint">
+<div class="endpoint-body">
+<h4>Series</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>Уникальный ID</td></tr>
+<tr><td><code>title</code></td><td><span class="type-string">string</span></td><td>Название сериала</td></tr>
+<tr><td><code>description</code></td><td><span class="type-string">string</span></td><td>Описание</td></tr>
+<tr><td><code>posterPath</code></td><td><span class="type-string">string</span>?</td><td>Относительный путь к постеру (может отсутствовать)</td></tr>
+<tr><td><code>year</code></td><td><span class="type-int">int</span></td><td>Год выпуска</td></tr>
+<tr><td><code>genre</code></td><td><span class="type-string">string</span></td><td>Жанр</td></tr>
+<tr><td><code>createdAt</code></td><td><span class="type-string">string</span></td><td>Дата создания записи</td></tr>
+</table>
+</div>
+
+<h4>Season</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>Уникальный ID сезона</td></tr>
+<tr><td><code>seriesId</code></td><td><span class="type-int">int64</span></td><td>ID сериала-родителя</td></tr>
+<tr><td><code>seasonNumber</code></td><td><span class="type-int">int</span></td><td>Номер сезона (1, 2, 3...)</td></tr>
+<tr><td><code>title</code></td><td><span class="type-string">string</span>?</td><td>Название сезона (может отсутствовать)</td></tr>
+</table>
+</div>
+
+<h4>Episode</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>Уникальный ID серии</td></tr>
+<tr><td><code>seasonId</code></td><td><span class="type-int">int64</span></td><td>ID сезона-родителя</td></tr>
+<tr><td><code>episodeNumber</code></td><td><span class="type-int">int</span></td><td>Номер серии (1, 2, 3...)</td></tr>
+<tr><td><code>title</code></td><td><span class="type-string">string</span></td><td>Название серии</td></tr>
+<tr><td><code>description</code></td><td><span class="type-string">string</span></td><td>Описание серии</td></tr>
+<tr><td><code>thumbnailPath</code></td><td><span class="type-string">string</span>?</td><td>Относительный путь к превью</td></tr>
+<tr><td><code>duration</code></td><td><span class="type-float">float64</span></td><td>Длительность в секундах</td></tr>
+<tr><td><code>hlsMasterPath</code></td><td><span class="type-string">string</span>?</td><td>Относительный путь к .m3u8 плейлисту</td></tr>
+</table>
+</div>
+</div>
+</div>
+
+<!-- ============ READ ENDPOINTS ============ -->
+<h2 class="section-title" id="read">Read API (без аутентификации)</h2>
+
+<!-- GET /api/series -->
+<div class="endpoint" id="get-series-list">
+<div class="endpoint-header">
+<span class="method GET">GET</span>
+<span class="path">/api/series</span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Возвращает список всех сериалов, отсортированный по названию.</p>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>[
+  {
+    "id": 1,
+    "title": "Breaking Bad",
+    "description": "Школьный учитель химии начинает готовить метамфетамин",
+    "posterPath": "series_1/poster.jpg",
+    "year": 2008,
+    "genre": "Crime Drama",
+    "createdAt": "2026-11-03 11:03:04"
+  },
+  {
+    "id": 2,
+    "title": "Stranger Things",
+    "description": "Группа детей ищет пропавшего друга",
+    "posterPath": "",
+    "year": 2016,
+    "genre": "Sci-Fi Horror",
+    "createdAt": "2026-11-03 11:05:00"
+  }
+]</pre>
+
+<div class="note">
+Если сериалов нет — возвращается пустой массив <code class="inline-code">[]</code>, а не <code class="inline-code">null</code>.
+</div>
+</div>
+</div>
+
+<!-- GET /api/series/{id} -->
+<div class="endpoint" id="get-series-detail">
+<div class="endpoint-header">
+<span class="method GET">GET</span>
+<span class="path">/api/series/<span class="param">{id}</span></span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Возвращает детали сериала + список его сезонов.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сериала</td></tr>
+</table>
+</div>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{
+  "series": {
+    "id": 1,
+    "title": "Breaking Bad",
+    "description": "Школьный учитель химии начинает готовить метамфетамин",
+    "posterPath": "series_1/poster.jpg",
+    "year": 2008,
+    "genre": "Crime Drama",
+    "createdAt": "2026-11-03 11:03:04"
+  },
+  "seasons": [
+    {
+      "id": 1,
+      "seriesId": 1,
+      "seasonNumber": 1,
+      "title": "Season 1"
+    },
+    {
+      "id": 2,
+      "seriesId": 1,
+      "seasonNumber": 2,
+      "title": "Season 2"
+    }
+  ]
+}</pre>
+
+<h4>Ошибка <code>404</code></h4>
+<pre>{"error": "series not found"}</pre>
+</div>
+</div>
+
+<!-- GET /api/seasons/{id}/episodes -->
+<div class="endpoint" id="get-episodes">
+<div class="endpoint-header">
+<span class="method GET">GET</span>
+<span class="path">/api/seasons/<span class="param">{id}</span>/episodes</span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Возвращает список серий для указанного сезона, отсортированный по номеру серии.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сезона (не номер сезона!)</td></tr>
+</table>
+</div>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>[
+  {
+    "id": 1,
+    "seasonId": 1,
+    "episodeNumber": 1,
+    "title": "Pilot",
+    "description": "Уолтер Уайт узнаёт о своей болезни",
+    "thumbnailPath": "series_1/season_1/episode_1/thumb.jpg",
+    "duration": 58.0,
+    "hlsMasterPath": "series_1/season_1/episode_1/playlist.m3u8"
+  },
+  {
+    "id": 2,
+    "seasonId": 1,
+    "episodeNumber": 2,
+    "title": "Cat's in the Bag...",
+    "description": "Уолтер и Джесси пытаются избавиться от тел",
+    "thumbnailPath": "",
+    "duration": 48.0,
+    "hlsMasterPath": "series_1/season_1/episode_2/playlist.m3u8"
+  }
+]</pre>
+
+<div class="note">
+Если эпизодов нет — возвращается пустой массив <code class="inline-code">[]</code>.
+</div>
+</div>
+</div>
+
+<!-- MEDIA -->
+<div class="endpoint" id="media">
+<div class="endpoint-header">
+<span class="method GET">GET</span>
+<span class="path">/media/<span class="param">{path}</span></span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Статическая раздача медиафайлов (HLS-сегменты, постеры, превью). Сервер отдаёт файлы напрямую с диска.</p>
+
+<h4>Формат URL</h4>
+<pre>GET http://&lt;host&gt;:&lt;port&gt;/media/&lt;относительный_путь&gt;</pre>
+
+<h4>Примеры</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Что</th><th>URL</th></tr>
+<tr><td>HLS плейлист</td><td><code>/media/series_1/season_1/episode_1/playlist.m3u8</code></td></tr>
+<tr><td>Видео-сегмент</td><td><code>/media/series_1/season_1/episode_1/segment0.ts</code></td></tr>
+<tr><td>Постер сериала</td><td><code>/media/series_1/poster.jpg</code></td></tr>
+<tr><td>Превью серии</td><td><code>/media/series_1/season_1/episode_1/thumb.jpg</code></td></tr>
+</table>
+</div>
+
+<h4>Структура директорий на сервере</h4>
+<pre>data/media/
+├── series_1/
+│   ├── poster.jpg
+│   └── season_1/
+│       └── episode_1/
+│           ├── playlist.m3u8      ← HLS master playlist
+│           ├── segment_0000.ts    ← видео-сегменты
+│           ├── segment_0001.ts
+│           ├── segment_0002.ts
+│           └── thumb.jpg          ← превью
+├── series_2/
+│   └── ...</pre>
+
+<div class="note">
+Поля <code class="inline-code">posterPath</code>, <code class="inline-code">thumbnailPath</code>, <code class="inline-code">hlsMasterPath</code>
+в JSON-ответах уже содержат относительный путь. Для воспроизведения в Flutter:
+<pre>String baseUrl = "http://192.168.1.100:8080";
+String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
+// передаём hlsUrl в video_player / better_player</pre>
+</div>
+</div>
+</div>
+
+<!-- ============ WRITE ENDPOINTS ============ -->
+<h2 class="section-title" id="write">Admin API (с аутентификацией)</h2>
+
+<!-- POST /api/admin/series -->
+<div class="endpoint" id="create-series">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/series</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Создаёт новый сериал. Возвращает созданную запись.</p>
+
+<h4>Тело запроса</h4>
+<pre>{
+  "title": "Breaking Bad",           <span style="color:#8b949e">// обязательно</span>
+  "description": "Описание сериала",  <span style="color:#8b949e">// опционально</span>
+  "year": 2008,                       <span style="color:#8b949e">// опционально</span>
+  "genre": "Crime Drama"              <span style="color:#8b949e">// опционально</span>
+}</pre>
+
+<h4>Ответ <code>201 Created</code></h4>
+<pre>{
+  "id": 1,
+  "title": "Breaking Bad",
+  "description": "Описание сериала",
+  "posterPath": "",
+  "year": 2008,
+  "genre": "Crime Drama",
+  "createdAt": "2026-11-03 11:03:04"
+}</pre>
+
+<h4>Ошибка <code>400</code></h4>
+<pre>{"error": "title is required"}</pre>
+</div>
+</div>
+
+<!-- POST /api/admin/series/{id}/seasons -->
+<div class="endpoint" id="create-season">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/series/<span class="param">{id}</span>/seasons</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Создаёт сезон для указанного сериала.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сериала</td></tr>
+</table>
+</div>
+
+<h4>Тело запроса</h4>
+<pre>{
+  "seasonNumber": 1,             <span style="color:#8b949e">// обязательно (не 0)</span>
+  "title": "Season 1"            <span style="color:#8b949e">// опционально</span>
+}</pre>
+
+<h4>Ответ <code>201 Created</code></h4>
+<pre>{
+  "id": 1,
+  "seriesId": 1,
+  "seasonNumber": 1,
+  "title": "Season 1"
+}</pre>
+</div>
+</div>
+
+<!-- POST /api/admin/seasons/{id}/episodes -->
+<div class="endpoint" id="create-episode">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/seasons/<span class="param">{id}</span>/episodes</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Создаёт запись о серии. Файлы загружаются отдельным запросом.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сезона (не номер сезона!)</td></tr>
+</table>
+</div>
+
+<h4>Тело запроса</h4>
+<pre>{
+  "episodeNumber": 1,            <span style="color:#8b949e">// обязательно (не 0)</span>
+  "title": "Pilot",              <span style="color:#8b949e">// опционально</span>
+  "description": "Описание",     <span style="color:#8b949e">// опционально</span>
+  "duration": 58.0               <span style="color:#8b949e">// опционально, секунды</span>
+}</pre>
+
+<h4>Ответ <code>201 Created</code></h4>
+<pre>{
+  "id": 1,
+  "seasonId": 1,
+  "episodeNumber": 1,
+  "title": "Pilot",
+  "description": "Описание",
+  "thumbnailPath": "",
+  "duration": 58,
+  "hlsMasterPath": ""
+}</pre>
+</div>
+</div>
+
+<!-- POST /api/admin/episodes/{id}/upload -->
+<div class="endpoint" id="upload-files">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/episodes/<span class="param">{id}</span>/upload</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Загружает HLS-файлы (плейлист + сегменты) и опционально превью для указанной серии.</p>
+<p><b>Content-Type:</b> <code class="inline-code">multipart/form-data</code></p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID серии</td></tr>
+</table>
+</div>
+
+<h4>Multipart-поля</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Кол-во</th><th>Описание</th></tr>
+<tr><td><code>master</code></td><td>file</td><td>0 или 1</td><td>.m3u8 плейлист (master playlist). Имя файла сохраняется как есть.</td></tr>
+<tr><td><code>files</code></td><td>file</td><td>0+</td><td>Видео-сегменты (.ts, .m4s) и опционально медиа-плейлисты. Можно несколько файлов.</td></tr>
+<tr><td><code>thumbnail</code></td><td>file</td><td>0 или 1</td><td>Картинка-превью серии (.jpg, .png)</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/episodes/1/upload \
+  -H "Authorization: Bearer my-secret-token" \
+  -F "master=@playlist.m3u8" \
+  -F "files=@segment_0000.ts" \
+  -F "files=@segment_0001.ts" \
+  -F "files=@segment_0002.ts" \
+  -F "thumbnail=@thumb.jpg"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{
+  "episode": {
+    "id": 1,
+    "seasonId": 1,
+    "episodeNumber": 1,
+    "title": "Pilot",
+    "description": "Описание",
+    "thumbnailPath": "series_1/season_1/episode_1/thumb.jpg",
+    "duration": 58,
+    "hlsMasterPath": "series_1/season_1/episode_1/playlist.m3u8"
+  },
+  "files": [
+    "playlist.m3u8",
+    "segment_0000.ts",
+    "segment_0001.ts",
+    "segment_0002.ts",
+    "thumb.jpg"
+  ]
+}</pre>
+
+<div class="note warn">
+<b>Важно:</b> Имена файлов в .m3u8 плейлисте должны быть <b>относительными</b>
+(например <code class="inline-code">segment_0000.ts</code>), а не абсолютными путями.
+HLS-плеер в Flutter будет запрашивать сегменты по тому же пути:
+<code class="inline-code">/media/series_1/season_1/episode_1/segment_0000.ts</code>
+</div>
+</div>
+</div>
+
+<!-- POST /api/admin/series/{id}/poster -->
+<div class="endpoint" id="upload-poster">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/series/<span class="param">{id}</span>/poster</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Загружает постер для сериала.</p>
+<p><b>Content-Type:</b> <code class="inline-code">multipart/form-data</code></p>
+
+<h4>Multipart-поля</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>poster</code></td><td>file</td><td>Файл изображения (.jpg, .png)</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/series/1/poster \
+  -H "Authorization: Bearer my-secret-token" \
+  -F "poster=@poster.jpg"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"posterPath": "series_1/poster.jpg"}</pre>
+</div>
+</div>
+
+<!-- DELETE /api/admin/series/{id} -->
+<div class="endpoint" id="delete-series">
+<div class="endpoint-header">
+<span class="method DELETE">DELETE</span>
+<span class="path">/api/admin/series/<span class="param">{id}</span></span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Удаляет сериал полностью: запись из БД + все сезоны, серии, файлы (каскадное удаление).</p>
+<p>Также удаляет директорию <code class="inline-code">data/media/series_{id}/</code> со всем содержимым.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сериала</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X DELETE http://localhost:8080/api/admin/series/1 \
+  -H "Authorization: Bearer my-secret-token"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"status": "deleted"}</pre>
+
+<h4>Ошибка <code>404</code></h4>
+<pre>{"error": "series not found"}</pre>
+</div>
+</div>
+
+<!-- ============ ERRORS ============ -->
+<h2 class="section-title" id="errors">Коды ошибок</h2>
+
+<div class="endpoint">
+<div class="endpoint-body">
+<div class="table-wrap">
+<table>
+<tr><th>Код</th><th>Когда</th><th>Формат ответа</th></tr>
+<tr><td><code>200</code></td><td>Успешный GET, успешный DELETE, успешный upload</td><td>JSON с данными</td></tr>
+<tr><td><code>201</code></td><td>Успешное создание (POST)</td><td>JSON с созданным объектом</td></tr>
+<tr><td><code>400</code></td><td>Невалидный JSON, отсутствует обязательное поле, невалидный ID</td><td><code>{"error": "..."}</code></td></tr>
+<tr><td><code>401</code></td><td>Отсутствует или неверный Authorization заголовок</td><td><code>{"error": "unauthorized"}</code></td></tr>
+<tr><td><code>404</code></td><td>Объект не найден</td><td><code>{"error": "... not found"}</code></td></tr>
+<tr><td><code>405</code></td><td>Метод не поддерживается для данного пути</td><td><code>{"error": "method not allowed"}</code></td></tr>
+<tr><td><code>500</code></td><td>Внутренняя ошибка сервера (БД, файловая система)</td><td><code>{"error": "..."}</code></td></tr>
+</table>
+</div>
+
+<p>Все ошибки возвращаются в едином формате:</p>
+<pre>{"error": "описание ошибки"}</pre>
+</div>
+</div>
+
+<!-- ============ FLUTTER FLOW ============ -->
+<h2 class="section-title" id="flutter-flow">Типичный flow для Flutter-приложения</h2>
+
+<div class="endpoint">
+<div class="endpoint-body">
+<h4>Dart-модели для Flutter</h4>
+<pre>class Series {
+  final int id;
+  final String title;
+  final String description;
+  final String? posterPath;
+  final int year;
+  final String genre;
+  final String createdAt;
+
+  // URL постера: baseUrl + "/media/" + posterPath
+  String posterUrl(String baseUrl) =>
+    posterPath == null || posterPath!.isEmpty
+      ? null
+      : "$baseUrl/media/$posterPath";
+}
+
+class Season {
+  final int id;
+  final int seriesId;
+  final int seasonNumber;
+  final String? title;
+}
+
+class Episode {
+  final int id;
+  final int seasonId;
+  final int episodeNumber;
+  final String title;
+  final String description;
+  final String? thumbnailPath;
+  final double duration;
+  final String? hlsMasterPath;
+
+  // URL для HLS плеера
+  String? hlsUrl(String baseUrl) =>
+    hlsMasterPath == null || hlsMasterPath!.isEmpty
+      ? null
+      : "$baseUrl/media/$hlsMasterPath";
+
+  // URL превью
+  String? thumbnailUrl(String baseUrl) =>
+    thumbnailPath == null || thumbnailPath!.isEmpty
+      ? null
+      : "$baseUrl/media/$thumbnailPath";
+}</pre>
+
+<h4>Порядок запросов в приложении</h4>
+<pre>1. GET /api/series              → список сериалов (главный экран)
+2. GET /api/series/{id}         → детали сериала + сезоны (экран сериала)
+3. GET /api/seasons/{id}/episodes → список серий сезона (экран сезона)
+4. GET /media/{hlsMasterPath}   → передача URL в HLS плеер (экран плеера)</pre>
+
+<h4>Dart-загрузка списка сериалов</h4>
+<pre>final baseUrl = "http://192.168.1.100:8080";
+
+final res = await http.get(Uri.parse("$baseUrl/api/series"));
+if (res.statusCode == 200) {
+  final list = jsonDecode(res.body) as List;
+  final seriesList = list.map((j) => Series.fromJson(j)).toList();
+  // seriesList → отображаем на главном экране
+}</pre>
+
+<h4>Воспроизведение HLS</h4>
+<pre>final episode = ...; // получен из GET /api/seasons/{id}/episodes
+final hlsUrl = episode.hlsUrl(baseUrl);
+// hlsUrl = "http://192.168.1.100:8080/media/series_1/season_1/episode_1/playlist.m3u8"
+
+// Для HLS воспроизведения используйте пакет:
+//   better_player: ^0.0.83  (рекомендуется, нативная поддержка HLS)
+//   или video_player: ^2.8.0 + flutter_hls_parser</pre>
+
+</div>
+</div>
+
+<footer>
+<div class="container">
+Series Server API Reference. Сгенерировано из исходного кода Go-сервера.
+</div>
+</footer>
+
+</div>
+</body>
+</html>

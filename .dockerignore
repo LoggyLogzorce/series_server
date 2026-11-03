@@ -1,0 +1,9 @@
+bin/
+data/
+testdata/
+config.json
+docs/
+.git/
+.gitignore
+*.md
+*.log

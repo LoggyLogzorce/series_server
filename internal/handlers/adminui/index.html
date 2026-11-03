@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Series Server — Admin</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-card: #161b22;
+  --bg-input: #0d1117;
+  --bg-hover: #1c2128;
+  --border: #30363d;
+  --border-active: #58a6ff;
+  --text: #e6edf3;
+  --text-muted: #8b949e;
+  --text-dim: #6e7681;
+  --accent: #58a6ff;
+  --accent-hover: #79c0ff;
+  --green: #3fb950;
+  --green-bg: rgba(63,185,80,0.1);
+  --red: #f85149;
+  --red-bg: rgba(248,81,73,0.1);
+  --orange: #d29922;
+  --orange-bg: rgba(210,153,34,0.1);
+  --radius: 8px;
+  --radius-sm: 4px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  font-size: 14px;
+  min-height: 100vh;
+}
+.app { display: flex; min-height: 100vh; }
+
+/* Sidebar */
+.sidebar {
+  width: 260px;
+  background: var(--bg-card);
+  border-right: 1px solid var(--border);
+  padding: 24px 0;
+  flex-shrink: 0;
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-header {
+  padding: 0 20px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-header h1 { font-size: 18px; font-weight: 600; }
+.sidebar-header .subtitle { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.nav { padding: 16px 0; flex: 1; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  border-left: 3px solid transparent;
+  font-size: 14px;
+}
+.nav-item:hover { background: var(--bg-hover); color: var(--text); }
+.nav-item.active {
+  background: var(--bg-hover);
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+.nav-icon { font-size: 16px; width: 20px; text-align: center; }
+.sidebar-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.token-section { padding: 12px 20px; }
+.token-section label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px; }
+.token-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: monospace;
+}
+.token-input:focus { outline: none; border-color: var(--border-active); }
+
+/* Main */
+.main {
+  flex: 1;
+  margin-left: 260px;
+  padding: 32px;
+  max-width: 1000px;
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.page-header h2 { font-size: 22px; font-weight: 600; }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+.btn:hover { background: var(--bg-hover); border-color: var(--text-muted); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-danger { color: var(--red); border-color: var(--red); }
+.btn-danger:hover { background: var(--red-bg); }
+.btn-sm { padding: 5px 10px; font-size: 13px; }
+.btn-icon { padding: 5px 8px; }
+
+/* Cards */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.card-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.card-header h3 { font-size: 15px; font-weight: 600; }
+.card-body { padding: 18px; }
+
+/* Series grid */
+.series-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.series-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.15s;
+  position: relative;
+}
+.series-card:hover { border-color: var(--border-active); transform: translateY(-2px); }
+.series-poster {
+  width: 100%;
+  aspect-ratio: 2/3;
+  background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  color: var(--text-dim);
+  object-fit: cover;
+}
+.series-info { padding: 10px 12px; }
+.series-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.series-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.series-delete {
+  position: absolute;
+  top: 8px; right: 8px;
+  background: rgba(13,17,23,0.85);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--red);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.series-card:hover .series-delete { opacity: 1; }
+.series-delete:hover { background: var(--red); color: #fff; }
+
+/* Forms */
+.form-group { margin-bottom: 16px; }
+.form-group label {
+  display: block;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.form-input, .form-textarea, .form-select {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+}
+.form-input:focus, .form-textarea:focus, .form-select:focus {
+  outline: none;
+  border-color: var(--border-active);
+}
+.form-textarea { min-height: 80px; resize: vertical; }
+.form-row { display: flex; gap: 16px; }
+.form-row .form-group { flex: 1; }
+
+/* File upload */
+.upload-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-bottom: 12px;
+}
+.upload-zone:hover, .upload-zone.dragover {
+  border-color: var(--border-active);
+  background: rgba(88,166,255,0.05);
+}
+.upload-zone .icon { font-size: 32px; color: var(--text-dim); }
+.upload-zone .text { color: var(--text-muted); margin-top: 8px; font-size: 13px; }
+.file-list { margin-top: 8px; }
+.file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.file-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .size { color: var(--text-muted); margin-left: 8px; white-space: nowrap; }
+.file-item .remove { color: var(--red); cursor: pointer; margin-left: 8px; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 20px;
+}
+.modal {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  max-width: 560px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-header h3 { font-size: 16px; font-weight: 600; }
+.modal-close { font-size: 20px; color: var(--text-muted); cursor: pointer; background: none; border: none; }
+.modal-body { padding: 20px; }
+.modal-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Season/Episode list */
+.tree-item {
+  padding: 10px 14px;
+  border-left: 2px solid var(--border);
+  margin-left: 8px;
+  margin-bottom: 8px;
+}
+.tree-item.season { border-left-color: var(--accent); }
+.tree-item.episode { border-left-color: var(--orange); }
+.tree-label { display: flex; align-items: center; justify-content: space-between; }
+.tree-title { font-weight: 500; }
+.tree-meta { font-size: 12px; color: var(--text-muted); }
+
+/* Badges */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.badge-green { background: var(--green-bg); color: var(--green); }
+.badge-orange { background: var(--orange-bg); color: var(--orange); }
+.badge-red { background: var(--red-bg); color: var(--red); }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 18px;
+  font-size: 14px;
+  z-index: 200;
+  animation: slideIn 0.2s ease;
+  max-width: 400px;
+}
+.toast.success { border-color: var(--green); color: var(--green); }
+.toast.error { border-color: var(--red); color: var(--red); }
+@keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+/* Empty state */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--text-dim);
+}
+.empty-state .icon { font-size: 48px; }
+.empty-state .text { margin-top: 12px; font-size: 15px; }
+
+/* Loader */
+.loader {
+  text-align: center;
+  padding: 40px;
+  color: var(--text-muted);
+}
+.spinner {
+  display: inline-block;
+  width: 24px; height: 24px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <h1>Series Server</h1>
+      <div class="subtitle">Admin Panel</div>
+    </div>
+    <div class="nav">
+      <div class="nav-item active" data-page="series" onclick="navigate('series')">
+        <span class="nav-icon">&#128250;</span> Сериалы
+      </div>
+      <div class="nav-item" data-page="add" onclick="navigate('add')">
+        <span class="nav-icon">&#10133;</span> Добавить сериал
+      </div>
+    </div>
+    <div class="token-section">
+      <label>API Token</label>
+      <input type="password" class="token-input" id="tokenInput" placeholder="введите токен" oninput="onTokenChange()">
+    </div>
+    <div class="sidebar-footer">
+      <span id="serverStatus">&#128994; Server connected</span>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Page: Series List -->
+    <div id="page-series">
+      <div class="page-header">
+        <h2>Сериалы</h2>
+        <button class="btn btn-primary" onclick="navigate('add')">&#10133; Добавить</button>
+      </div>
+      <div id="seriesList">
+        <div class="loader"><div class="spinner"></div></div>
+      </div>
+    </div>
+
+    <!-- Page: Add Series -->
+    <div id="page-add" class="hidden">
+      <div class="page-header">
+        <h2>Добавить сериал</h2>
+        <button class="btn" onclick="navigate('series')">&#8592; Назад к списку</button>
+      </div>
+      <div id="addWizard"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const baseUrl = window.location.origin;
+let authToken = localStorage.getItem('adminToken') || '';
+
+// init token input
+document.getElementById('tokenInput').value = authToken;
+
+// ---- Navigation ----
+function navigate(page) {
+  document.querySelectorAll('[id^="page-"]').forEach(el => el.classList.add('hidden'));
+  document.getElementById('page-' + page).classList.remove('hidden');
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  document.querySelector('.nav-item[data-page="' + page + '"]').classList.add('active');
+
+  if (page === 'series') loadSeries();
+  if (page === 'add') initWizard();
+}
+
+function onTokenChange() {
+  authToken = document.getElementById('tokenInput').value;
+  localStorage.setItem('adminToken', authToken);
+}
+
+// ---- API ----
+async function apiGet(path) {
+  const res = await fetch(baseUrl + path);
+  return res.json();
+}
+
+async function apiAdmin(method, path, body) {
+  const opts = {
+    method: method,
+    headers: { 'Authorization': 'Bearer ' + authToken },
+  };
+  if (body instanceof FormData) {
+    opts.body = body;
+  } else if (body) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(baseUrl + path, opts);
+  return { status: res.status, data: await res.json() };
+}
+
+// ---- Toast ----
+function toast(msg, type) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || 'success');
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ---- Series List ----
+async function loadSeries() {
+  const container = document.getElementById('seriesList');
+  container.innerHTML = '<div class="loader"><div class="spinner"></div></div>';
+
+  const data = await apiGet('/api/series');
+  if (!Array.isArray(data)) {
+    container.innerHTML = '<div class="empty-state"><div class="icon">&#9888;</div><div class="text">Ошибка загрузки</div></div>';
+    return;
+  }
+
+  if (data.length === 0) {
+    container.innerHTML = '<div class="empty-state"><div class="icon">&#128250;</div><div class="text">Нет сериалов. Нажмите "Добавить"</div></div>';
+    return;
+  }
+
+  container.innerHTML = '<div class="series-grid">' + data.map(s => `
+    <div class="series-card" onclick="showSeriesDetail(${s.id})">
+      <div class="series-delete" onclick="event.stopPropagation(); confirmDelete(${s.id}, '${escapeHtml(s.title)}')">&#128465;</div>
+      ${s.posterPath
+        ? `<img class="series-poster" src="${baseUrl}/media/${s.posterPath}" alt="${escapeHtml(s.title)}">`
+        : `<div class="series-poster">&#127916;</div>`
+      }
+      <div class="series-info">
+        <div class="series-title">${escapeHtml(s.title)}</div>
+        <div class="series-meta">${s.year || ''} ${s.genre ? '· ' + escapeHtml(s.genre) : ''}</div>
+      </div>
+    </div>
+  `).join('') + '</div>';
+}
+
+// ---- Series Detail Modal ----
+async function showSeriesDetail(id) {
+  const data = await apiGet('/api/series/' + id);
+  if (data.error) { toast(data.error, 'error'); return; }
+
+  const s = data.series;
+  const seasons = data.seasons || [];
+
+  // load episodes for each season
+  const seasonsWithEps = [];
+  for (const season of seasons) {
+    const eps = await apiGet('/api/seasons/' + season.id + '/episodes');
+    seasonsWithEps.push({ ...season, episodes: Array.isArray(eps) ? eps : [] });
+  }
+
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal">
+      <div class="modal-header">
+        <h3>${escapeHtml(s.title)}</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        ${s.posterPath ? `<img src="${baseUrl}/media/${s.posterPath}" style="width:100%;max-height:300px;object-fit:contain;border-radius:8px;margin-bottom:16px">` : ''}
+        <p style="color:var(--text-muted);margin-bottom:12px">${escapeHtml(s.description || 'Нет описания')}</p>
+        <div style="display:flex;gap:12px;margin-bottom:16px;font-size:13px;color:var(--text-muted)">
+          ${s.year ? `<span>&#128197; ${s.year}</span>` : ''}
+          ${s.genre ? `<span>&#127916; ${escapeHtml(s.genre)}</span>` : ''}
+        </div>
+
+        <h4 style="font-size:13px;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px">Сезоны и серии</h4>
+        ${seasonsWithEps.length === 0 ? '<div class="empty-state" style="padding:20px"><div class="text">Нет сезонов</div></div>' :
+          seasonsWithEps.map(season => `
+            <div class="tree-item season">
+              <div class="tree-label">
+                <span class="tree-title">Сезон ${season.seasonNumber}${season.title ? ' · ' + escapeHtml(season.title) : ''}</span>
+                <span class="badge badge-green">${season.episodes.length} серий</span>
+              </div>
+              ${season.episodes.map(ep => `
+                <div class="tree-item episode" style="margin-top:8px">
+                  <div class="tree-label">
+                    <span class="tree-title">Серия ${ep.episodeNumber} · ${escapeHtml(ep.title)}</span>
+                    <div style="display:flex;gap:6px;align-items:center">
+                      ${ep.hlsMasterPath ? '<span class="badge badge-green">HLS</span>' : '<span class="badge badge-red">нет видео</span>'}
+                      <span class="tree-meta">${formatDuration(ep.duration)}</span>
+                    </div>
+                  </div>
+                  ${ep.description ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${escapeHtml(ep.description)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          `).join('')
+        }
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-danger btn-sm" onclick="confirmDelete(${s.id}, '${escapeHtml(s.title)}')">Удалить сериал</button>
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+
+// ---- Delete ----
+function confirmDelete(id, title) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:400px">
+      <div class="modal-header">
+        <h3>Удалить сериал?</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>Вы уверены, что хотите удалить <b>"${escapeHtml(title)}"</b>?</p>
+        <p style="color:var(--text-muted);font-size:13px;margin-top:8px">Будут удалены все сезоны, серии и медиафайлы.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-danger" onclick="doDelete(${id}, this)">Удалить</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+
+async function doDelete(id, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Удаление...';
+  const { status, data } = await apiAdmin('DELETE', '/api/admin/series/' + id);
+  if (status === 200) {
+    toast('Сериал удалён', 'success');
+    btn.closest('.modal-overlay').remove();
+    // close detail modal if open
+    document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+    loadSeries();
+  } else {
+    toast(data.error || 'Ошибка удаления', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Удалить';
+  }
+}
+
+// ---- Add Series Wizard ----
+let wizardState = { step: 1, seriesId: null, seasonId: null };
+
+function initWizard() {
+  wizardState = { step: 1, seriesId: null, seasonId: null };
+  renderWizard();
+}
+
+function renderWizard() {
+  const container = document.getElementById('addWizard');
+  const steps = ['Сериал', 'Сезон', 'Серия', 'Загрузка HLS'];
+
+  let stepsHtml = '<div style="display:flex;gap:0;margin-bottom:24px">';
+  for (let i = 0; i < steps.length; i++) {
+    const active = wizardState.step === i + 1;
+    const done = wizardState.step > i + 1;
+    stepsHtml += `
+      <div style="flex:1;text-align:center;padding:8px;border-bottom:2px solid ${active ? 'var(--accent)' : done ? 'var(--green)' : 'var(--border)'}">
+        <div style="font-size:11px;color:${active ? 'var(--accent)' : done ? 'var(--green)' : 'var(--text-dim)'}">${i+1}. ${steps[i]}</div>
+      </div>
+    `;
+  }
+  stepsHtml += '</div>';
+
+  if (wizardState.step === 1) {
+    container.innerHTML = stepsHtml + `
+      <div class="card">
+        <div class="card-body">
+          <div class="form-group">
+            <label>Название *</label>
+            <input class="form-input" id="f-title" placeholder="Breaking Bad">
+          </div>
+          <div class="form-group">
+            <label>Описание</label>
+            <textarea class="form-textarea" id="f-description" placeholder="Краткое описание сериала"></textarea>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Год</label>
+              <input class="form-input" id="f-year" type="number" placeholder="2008">
+            </div>
+            <div class="form-group">
+              <label>Жанр</label>
+              <input class="form-input" id="f-genre" placeholder="Crime Drama">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Постер (опционально)</label>
+            <div class="upload-zone" id="posterZone" onclick="document.getElementById('posterFile').click()">
+              <div class="icon">&#128247;</div>
+              <div class="text">Нажмите для выбора файла (JPG, PNG)</div>
+            </div>
+            <input type="file" id="posterFile" accept="image/*" class="hidden" onchange="onPosterSelected(this)">
+            <div id="posterPreview"></div>
+          </div>
+        </div>
+        <div class="modal-footer" style="border-top:1px solid var(--border)">
+          <button class="btn btn-primary" onclick="createSeriesStep()">Далее &#8594;</button>
+        </div>
+      </div>
+    `;
+  } else if (wizardState.step === 2) {
+    container.innerHTML = stepsHtml + `
+      <div class="card">
+        <div class="card-body">
+          <div class="form-group">
+            <label>Номер сезона *</label>
+            <input class="form-input" id="f-seasonNum" type="number" value="1" min="1">
+          </div>
+          <div class="form-group">
+            <label>Название сезона (опционально)</label>
+            <input class="form-input" id="f-seasonTitle" placeholder="Season 1">
+          </div>
+        </div>
+        <div class="modal-footer" style="border-top:1px solid var(--border)">
+          <button class="btn" onclick="wizardState.step=1; renderWizard()">&#8592; Назад</button>
+          <button class="btn btn-primary" onclick="createSeasonStep()">Далее &#8594;</button>
+        </div>
+      </div>
+    `;
+  } else if (wizardState.step === 3) {
+    container.innerHTML = stepsHtml + `
+      <div class="card">
+        <div class="card-body">
+          <div class="form-group">
+            <label>Номер серии *</label>
+            <input class="form-input" id="f-epNum" type="number" value="1" min="1">
+          </div>
+          <div class="form-group">
+            <label>Название серии</label>
+            <input class="form-input" id="f-epTitle" placeholder="Pilot">
+          </div>
+          <div class="form-group">
+            <label>Описание серии</label>
+            <textarea class="form-textarea" id="f-epDesc" placeholder="Описание серии"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Длительность (секунды)</label>
+            <input class="form-input" id="f-epDur" type="number" step="0.1" placeholder="3480">
+          </div>
+        </div>
+        <div class="modal-footer" style="border-top:1px solid var(--border)">
+          <button class="btn" onclick="wizardState.step=2; renderWizard()">&#8592; Назад</button>
+          <div style="display:flex;gap:8px">
+            <button class="btn" onclick="skipEpisode()">&#10133; Пропустить (ещё сезон)</button>
+            <button class="btn btn-primary" onclick="createEpisodeStep()">Далее &#8594;</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (wizardState.step === 4) {
+    container.innerHTML = stepsHtml + `
+      <div class="card">
+        <div class="card-body">
+          <h3 style="margin-bottom:12px">Загрузка HLS-файлов</h3>
+          <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">
+            Загрузите .m3u8 плейлист (master) и видео-сегменты (.ts/.m4s).
+            Также можно добавить превью (thumbnail).
+          </p>
+          <div class="form-group">
+            <label>Master плейлист (.m3u8)</label>
+            <div class="upload-zone" id="masterZone" onclick="document.getElementById('masterFile').click()">
+              <div class="icon">&#128196;</div>
+              <div class="text">Выберите .m3u8 файл</div>
+            </div>
+            <input type="file" id="masterFile" accept=".m3u8" class="hidden" onchange="onFileSelected(this, 'masterList')">
+            <div id="masterList" class="file-list"></div>
+          </div>
+          <div class="form-group">
+            <label>Видео-сегменты (.ts, .m4s) — можно несколько</label>
+            <div class="upload-zone" id="segmentsZone" onclick="document.getElementById('segmentFiles').click()">
+              <div class="icon">&#128193;</div>
+              <div class="text">Выберите один или несколько файлов</div>
+            </div>
+            <input type="file" id="segmentFiles" accept=".ts,.m4s,.m3u8" multiple class="hidden" onchange="onFilesSelected(this, 'segmentList')">
+            <div id="segmentList" class="file-list"></div>
+          </div>
+          <div class="form-group">
+            <label>Превью серии (опционально)</label>
+            <div class="upload-zone" id="thumbZone" onclick="document.getElementById('thumbFile').click()">
+              <div class="icon">&#128247;</div>
+              <div class="text">Выберите изображение</div>
+            </div>
+            <input type="file" id="thumbFile" accept="image/*" class="hidden" onchange="onFileSelected(this, 'thumbList')">
+            <div id="thumbList" class="file-list"></div>
+          </div>
+        </div>
+        <div class="modal-footer" style="border-top:1px solid var(--border)">
+          <button class="btn" onclick="wizardState.step=3; renderWizard()">&#8592; Назад</button>
+          <button class="btn btn-primary" onclick="uploadFilesStep()">Завершить &#10003;</button>
+        </div>
+      </div>
+    `;
+  }
+}
+
+// Wizard state holders
+let wizardPoster = null;
+let wizardMaster = null;
+let wizardSegments = [];
+let wizardThumb = null;
+
+function onPosterSelected(input) {
+  if (input.files[0]) {
+    wizardPoster = input.files[0];
+    const el = document.getElementById('posterPreview');
+    el.innerHTML = `<div class="file-item"><span class="name">${input.files[0].name}</span><span class="size">${formatSize(input.files[0].size)}</span></div>`;
+  }
+}
+
+function onFileSelected(input, listId) {
+  const file = input.files[0];
+  if (!file) return;
+  if (listId === 'masterList') wizardMaster = file;
+  if (listId === 'thumbList') wizardThumb = file;
+  const el = document.getElementById(listId);
+  el.innerHTML = `<div class="file-item"><span class="name">${file.name}</span><span class="size">${formatSize(file.size)}</span></div>`;
+}
+
+function onFilesSelected(input, listId) {
+  wizardSegments = Array.from(input.files);
+  const el = document.getElementById(listId);
+  el.innerHTML = wizardSegments.map(f => `
+    <div class="file-item">
+      <span class="name">${f.name}</span>
+      <span class="size">${formatSize(f.size)}</span>
+    </div>
+  `).join('');
+}
+
+// ---- Wizard Steps Execution ----
+async function createSeriesStep() {
+  const title = document.getElementById('f-title').value.trim();
+  if (!title) { toast('Введите название', 'error'); return; }
+
+  const body = {
+    title: title,
+    description: document.getElementById('f-description').value.trim(),
+    year: parseInt(document.getElementById('f-year').value) || 0,
+    genre: document.getElementById('f-genre').value.trim(),
+  };
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/series', body);
+  if (status !== 201) { toast(data.error || 'Ошибка', 'error'); return; }
+
+  wizardState.seriesId = data.id;
+
+  // upload poster if selected
+  if (wizardPoster) {
+    const fd = new FormData();
+    fd.append('poster', wizardPoster);
+    await apiAdmin('POST', '/api/admin/series/' + data.id + '/poster', fd);
+    wizardPoster = null;
+  }
+
+  toast('Сериал создан: ' + data.title, 'success');
+  wizardState.step = 2;
+  renderWizard();
+}
+
+async function createSeasonStep() {
+  const num = parseInt(document.getElementById('f-seasonNum').value);
+  if (!num || num < 1) { toast('Введите номер сезона', 'error'); return; }
+
+  const body = {
+    seasonNumber: num,
+    title: document.getElementById('f-seasonTitle').value.trim(),
+  };
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/series/' + wizardState.seriesId + '/seasons', body);
+  if (status !== 201) { toast(data.error || 'Ошибка', 'error'); return; }
+
+  wizardState.seasonId = data.id;
+  toast('Сезон ' + num + ' создан', 'success');
+  wizardState.step = 3;
+  renderWizard();
+}
+
+async function createEpisodeStep() {
+  const num = parseInt(document.getElementById('f-epNum').value);
+  if (!num || num < 1) { toast('Введите номер серии', 'error'); return; }
+
+  const body = {
+    episodeNumber: num,
+    title: document.getElementById('f-epTitle').value.trim(),
+    description: document.getElementById('f-epDesc').value.trim(),
+    duration: parseFloat(document.getElementById('f-epDur').value) || 0,
+  };
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/seasons/' + wizardState.seasonId + '/episodes', body);
+  if (status !== 201) { toast(data.error || 'Ошибка', 'error'); return; }
+
+  wizardState.episodeId = data.id;
+  toast('Серия ' + num + ' создана', 'success');
+  wizardState.step = 4;
+  renderWizard();
+}
+
+async function skipEpisode() {
+  // go back to season step to add another season
+  wizardState.step = 2;
+  wizardState.episodeId = null;
+  renderWizard();
+}
+
+async function uploadFilesStep() {
+  if (!wizardMaster && wizardSegments.length === 0) {
+    toast('Выберите хотя бы один файл', 'error');
+    return;
+  }
+
+  const fd = new FormData();
+  if (wizardMaster) fd.append('master', wizardMaster);
+  if (wizardThumb) fd.append('thumbnail', wizardThumb);
+  for (const seg of wizardSegments) {
+    fd.append('files', seg);
+  }
+
+  toast('Загрузка файлов...', 'success');
+  const { status, data } = await apiAdmin('POST', '/api/admin/episodes/' + wizardState.episodeId + '/upload', fd);
+  if (status !== 200) { toast(data.error || 'Ошибка загрузки', 'error'); return; }
+
+  toast('Файлы загружены: ' + data.files.length + ' шт.', 'success');
+
+  // show completion
+  const container = document.getElementById('addWizard');
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-body" style="text-align:center;padding:40px">
+        <div style="font-size:48px">&#10003;</div>
+        <h3 style="margin-top:12px">Сериал добавлен!</h3>
+        <p style="color:var(--text-muted);margin-top:8px">Загружено файлов: ${data.files.length}</p>
+        <div style="margin-top:20px;display:flex;gap:10px;justify-content:center">
+          <button class="btn" onclick="navigate('series')">К списку сериалов</button>
+          <button class="btn btn-primary" onclick="addMoreEpisodes()">Добавить ещё серию</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function addMoreEpisodes() {
+  // keep series and season, go to episode step
+  wizardState.step = 3;
+  // increment episode number
+  renderWizard();
+  setTimeout(() => {
+    const inp = document.getElementById('f-epNum');
+    if (inp) { inp.value = parseInt(inp.value) + 1; }
+  }, 50);
+}
+
+// ---- Helpers ----
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1048576).toFixed(1) + ' MB';
+}
+
+function formatDuration(sec) {
+  if (!sec) return '';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+// ---- Init ----
+loadSeries();
+</script>
+</body>
+</html>

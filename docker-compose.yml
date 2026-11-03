@@ -1,0 +1,11 @@
+services:
+  series-server:
+    build: .
+    container_name: series-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Europe/Moscow
+    restart: unless-stopped
