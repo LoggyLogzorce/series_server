@@ -110,8 +110,12 @@ func (h *Handler) ListEpisodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := h.DB.Query(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
-		FROM episodes WHERE season_id = ? ORDER BY episode_number`, seasonID)
+	rows, err := h.DB.Query(`
+		SELECT e.id, e.season_id, e.episode_number, e.title, e.description, e.thumbnail_path, e.duration, e.hls_master_path,
+		       COALESCE(wp.position_seconds, 0), COALESCE(wp.completed, 0)
+		FROM episodes e
+		LEFT JOIN watch_progress wp ON wp.episode_id = e.id
+		WHERE e.season_id = ? ORDER BY e.episode_number`, seasonID)
 	if err != nil {
 		h.respondError(w, 500, err.Error())
 		return
@@ -121,10 +125,12 @@ func (h *Handler) ListEpisodes(w http.ResponseWriter, r *http.Request) {
 	var list []models.Episode
 	for rows.Next() {
 		var e models.Episode
-		if err := rows.Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath); err != nil {
+		var completed int
+		if err := rows.Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath, &e.ProgressSeconds, &completed); err != nil {
 			h.respondError(w, 500, err.Error())
 			return
 		}
+		e.Completed = completed == 1
 		list = append(list, e)
 	}
 	if list == nil {
@@ -373,6 +379,11 @@ func (h *Handler) UploadEpisodeFiles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// best-effort: auto-generate a poster from the first fragment if none yet
+	if err := h.generateSeriesPoster(seriesID, false); err != nil {
+		fmt.Printf("warning: cannot generate poster for series %d: %v\n", seriesID, err)
+	}
+
 	// return updated episode
 	var e models.Episode
 	h.DB.QueryRow(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
@@ -514,6 +525,11 @@ func (h *Handler) AppendEpisodeSegments(w http.ResponseWriter, r *http.Request) 
 	if len(uploadedFiles) == 0 {
 		h.respondError(w, 400, "no files provided (need master, files, or thumbnail)")
 		return
+	}
+
+	// best-effort: auto-generate a poster from the first fragment if none yet
+	if err := h.generateSeriesPoster(seriesID, false); err != nil {
+		fmt.Printf("warning: cannot generate poster for series %d: %v\n", seriesID, err)
 	}
 
 	// return updated episode

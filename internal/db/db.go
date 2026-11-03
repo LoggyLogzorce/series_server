@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS episode_files (
     FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS watch_progress (
+    episode_id       INTEGER PRIMARY KEY,
+    position_seconds REAL    NOT NULL DEFAULT 0,  -- where the user stopped
+    duration_seconds REAL    NOT NULL DEFAULT 0,  -- total duration at time of last update
+    completed        INTEGER NOT NULL DEFAULT 0,  -- 1 if finished watching
+    updated_at       TEXT    NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_seasons_series ON seasons(series_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_season ON episodes(season_id);
 CREATE INDEX IF NOT EXISTS idx_episode_files_episode ON episode_files(episode_id);

@@ -194,6 +194,7 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <li><a href="#get-series-list">GET /api/series</a></li>
 <li><a href="#get-series-detail">GET /api/series/{id}</a></li>
 <li><a href="#get-episodes">GET /api/seasons/{id}/episodes</a></li>
+<li><a href="#get-progress">GET /api/episodes/{id}/progress</a></li>
 <li><a href="#media">GET /media/...</a></li>
 </div>
 
@@ -203,8 +204,15 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <li><a href="#create-season">POST /api/admin/series/{id}/seasons</a></li>
 <li><a href="#create-episode">POST /api/admin/seasons/{id}/episodes</a></li>
 <li><a href="#upload-files">POST /api/admin/episodes/{id}/upload</a></li>
+<li><a href="#append-segments">POST /api/admin/episodes/{id}/segments</a></li>
 <li><a href="#upload-poster">POST /api/admin/series/{id}/poster</a></li>
+<li><a href="#generate-poster">POST /api/admin/series/{id}/poster-generate</a></li>
 <li><a href="#delete-series">DELETE /api/admin/series/{id}</a></li>
+</div>
+
+<div class="group">
+<div class="group-label">Прогресс просмотра (без auth)</div>
+<li><a href="#set-progress">POST /api/episodes/{id}/progress</a></li>
 </div>
 
 <div class="group">
@@ -230,6 +238,11 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 
 <h4>Числовые ID</h4>
 <p>Все ID — целые числа (int64). В JSON передаются как числа.</p>
+
+<h4>Панель администратора (web UI)</h4>
+<p>Веб-интерфейс для загрузки/удаления контента доступен по адресу <code class="inline-code">/admin/</code>
+(например <code class="inline-code">http://{host}:{port}/admin/</code>). Токен вводится прямо в панели, в URL он не нужен.
+Сама панель не требует auth на уровне маршрута — защита реализуется вводом токена в UI перед вызовом admin-API.</p>
 </div>
 </div>
 
@@ -301,6 +314,20 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <tr><td><code>thumbnailPath</code></td><td><span class="type-string">string</span>?</td><td>Относительный путь к превью</td></tr>
 <tr><td><code>duration</code></td><td><span class="type-float">float64</span></td><td>Длительность в секундах</td></tr>
 <tr><td><code>hlsMasterPath</code></td><td><span class="type-string">string</span>?</td><td>Относительный путь к .m3u8 плейлисту</td></tr>
+<tr><td><code>progressSeconds</code></td><td><span class="type-float">float64</span>?</td><td>Секунда, на которой остановился просмотр (из таблицы watch_progress; 0 если нет)</td></tr>
+<tr><td><code>completed</code></td><td><span class="type-bool">bool</span>?</td><td>Досмотрена ли серия до конца</td></tr>
+</table>
+</div>
+
+<h4>WatchProgress</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>episodeId</code></td><td><span class="type-int">int64</span></td><td>ID эпизода</td></tr>
+<tr><td><code>positionSeconds</code></td><td><span class="type-float">float64</span></td><td>Секунда, на которой остановился просмотр</td></tr>
+<tr><td><code>durationSeconds</code></td><td><span class="type-float">float64</span></td><td>Общая длительность серии на момент последнего обновления</td></tr>
+<tr><td><code>completed</code></td><td><span class="type-bool">bool</span></td><td>true, если досмотрено до конца</td></tr>
+<tr><td><code>updatedAt</code></td><td><span class="type-string">string</span>?</td><td>Время последнего обновления (SQLite datetime)</td></tr>
 </table>
 </div>
 </div>
@@ -392,6 +419,9 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
   ]
 }</pre>
 
+<h4>Ошибка <code>400</code></h4>
+<pre>{"error": "invalid series id"}</pre>
+
 <h4>Ошибка <code>404</code></h4>
 <pre>{"error": "series not found"}</pre>
 </div>
@@ -425,7 +455,9 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
     "description": "Уолтер Уайт узнаёт о своей болезни",
     "thumbnailPath": "series_1/season_1/episode_1/thumb.jpg",
     "duration": 58.0,
-    "hlsMasterPath": "series_1/season_1/episode_1/playlist.m3u8"
+    "hlsMasterPath": "series_1/season_1/episode_1/playlist.m3u8",
+    "progressSeconds": 120.5,
+    "completed": false
   },
   {
     "id": 2,
@@ -489,6 +521,74 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <pre>String baseUrl = "http://192.168.1.100:8080";
 String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
 // передаём hlsUrl в video_player / better_player</pre>
+</div>
+</div>
+</div>
+
+<!-- ============ PROGRESS ENDPOINTS ============ -->
+<h2 class="section-title" id="progress">Прогресс просмотра (без аутентификации)</h2>
+
+<div class="endpoint" id="get-progress">
+<div class="endpoint-header">
+<span class="method GET">GET</span>
+<span class="path">/api/episodes/<span class="param">{id}</span>/progress</span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Возвращает сохранённый прогресс просмотра для серии (на чём остановились).</p>
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID эпизода</td></tr>
+</table>
+</div>
+<h4>Ответ <code>200 OK</code> (есть прогресс)</h4>
+<pre>{
+  "episodeId": 1,
+  "positionSeconds": 120,
+  "durationSeconds": 600,
+  "completed": false,
+  "updatedAt": "2026-11-03 21:03:00"
+}</pre>
+<h4>Ответ <code>200 OK</code> (прогресса нет)</h4>
+<pre>{"episodeId": 1, "positionSeconds": 0, "durationSeconds": 0, "completed": false}</pre>
+
+<h4>Ошибка <code>404</code></h4>
+<pre>{"error": "episode not found"}</pre>
+</div>
+</div>
+
+<div class="endpoint" id="set-progress">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/episodes/<span class="param">{id}</span>/progress</span>
+<span class="auth-badge no">без auth</span>
+</div>
+<div class="endpoint-body">
+<p>Сохраняет прогресс просмотра (resume-позицию). Перезаписывает предыдущее значение (upsert по episode_id).</p>
+<p>Поле <code class="inline-code">completed</code> можно передать явно. Если не передано — сервер автоматически помечает серию просмотренной, когда <code class="inline-code">positionSeconds ≥ 95%</code> от <code class="inline-code">durationSeconds</code>.</p>
+
+<h4>Тело запроса</h4>
+<pre>{
+  "positionSeconds": 120.5,   <span style="color:#8b949e">// обязательно, секунда остановки</span>
+  "durationSeconds": 600,     <span style="color:#8b949e">// опционально, общая длительность</span>
+  "completed": false          <span style="color:#8b949e">// опционально; если omitted — вычисляется автоматически</span>
+}</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{
+  "episodeId": 1,
+  "positionSeconds": 120.5,
+  "durationSeconds": 600,
+  "completed": false
+}</pre>
+
+<div class="note">
+<b>Для Flutter:</b> вызывайте POST при паузе/выходе из плеера (или периодически раз в 10–30 сек).
+При открытии серии делайте GET и, если <code class="inline-code">positionSeconds &gt; 0</code> и не <code class="inline-code">completed</code>,
+предлагайте «Продолжить с {mm:ss}». Поле <code class="inline-code">progressSeconds</code> также приходит в
+<code class="inline-code">GET /api/seasons/{id}/episodes</code> — удобно показывать значок «продолжить» прямо в списке.
 </div>
 </div>
 </div>
@@ -612,14 +712,14 @@ String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
 <span class="auth-badge yes">auth</span>
 </div>
 <div class="endpoint-body">
-<p>Загружает HLS-файлы (плейлист + сегменты) и опционально превью для указанной серии.</p>
+<p>Загружает HLS-файлы (плейлист + сегменты) и опционально превью для указанного эпизода.</p>
 <p><b>Content-Type:</b> <code class="inline-code">multipart/form-data</code></p>
 
 <h4>Параметры пути</h4>
 <div class="table-wrap">
 <table>
 <tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
-<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID серии</td></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID эпизода</td></tr>
 </table>
 </div>
 
@@ -672,6 +772,65 @@ HLS-плеер в Flutter будет запрашивать сегменты п�
 </div>
 </div>
 
+<!-- POST /api/admin/episodes/{id}/segments -->
+<div class="endpoint" id="append-segments">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/episodes/<span class="param">{id}</span>/segments</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Дозагружает дополнительные HLS-фрагменты к уже созданному эпизоду. Аналогичен <code class="inline-code">/upload</code>, но предназначен для добавления сегментов по частям — например, когда один большой запрос падает по сети.</p>
+<p>Файлы сохраняются в ту же директорию эпизода. Существующие файлы перезаписываются, а дубликаты в БД не создаются (idempotent-вставка).</p>
+<p><b>Content-Type:</b> <code class="inline-code">multipart/form-data</code></p>
+
+<h4>Multipart-поля</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Кол-во</th><th>Описание</th></tr>
+<tr><td><code>master</code></td><td>file</td><td>0 или 1</td><td>.m3u8 плейлист. Если передан — обновляет <code class="inline-code">hlsMasterPath</code> эпизода.</td></tr>
+<tr><td><code>files</code></td><td>file</td><td>0+</td><td>Видео-сегменты (.ts, .m4s). Можно несколько.</td></tr>
+<tr><td><code>thumbnail</code></td><td>file</td><td>0 или 1</td><td>Картинка-превью серии.</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl) — дозагрузка несокольких сегментов</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/episodes/1/segments \
+  -H "Authorization: Bearer my-secret-token" \
+  -F "files=@segment_0100.ts" \
+  -F "files=@segment_0101.ts" \
+  -F "files=@segment_0102.ts"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{
+  "episode": {
+    "id": 1,
+    "seasonId": 1,
+    "episodeNumber": 1,
+    "title": "Pilot",
+    "description": "Описание",
+    "thumbnailPath": "",
+    "duration": 58,
+    "hlsMasterPath": "series_1/season_1/episode_1/playlist.m3u8"
+  },
+  "files": ["segment_0100.ts", "segment_0101.ts", "segment_0102.ts"]
+}</pre>
+
+<div class="note">
+<b>Клиентская стратегия (рекомендуется):</b> загружайте сегменты пакетами по 5–10 штук.
+Если пакет упал — повторите только его. Уже загруженные файлы на диске останутся.
+Админ-панель делает это автоматически (кнопка «＋ Фрагменты» в карточке эпизода).
+</div>
+
+<div class="note warn">
+<b>Важно:</b> хотя бы одно из полей <code class="inline-code">master</code>, <code class="inline-code">files</code> или
+<code class="inline-code">thumbnail</code> должно быть передано. Если все пусты — сервер вернёт
+<code class="inline-code">400 {"error":"no files provided (need master, files, or thumbnail)"}</code>.
+(Для сравнения, <code class="inline-code">/upload</code> такого ограничения не имеет и вернёт пустой список файлов.)
+</div>
+</div>
+</div>
+
 <!-- POST /api/admin/series/{id}/poster -->
 <div class="endpoint" id="upload-poster">
 <div class="endpoint-header">
@@ -698,6 +857,46 @@ HLS-плеер в Flutter будет запрашивать сегменты п�
 
 <h4>Ответ <code>200 OK</code></h4>
 <pre>{"posterPath": "series_1/poster.jpg"}</pre>
+</div>
+</div>
+
+<!-- POST /api/admin/series/{id}/poster-generate -->
+<div class="endpoint" id="generate-poster">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/series/<span class="param">{id}</span>/poster-generate</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Автоматически генерирует постер сериала из видео-фрагмента, если постер не был загружен вручную.</p>
+<p>Алгоритм:</p>
+<ol style="margin-left:18px;color:var(--text)">
+<li>Берётся первый эпизод первого сезона, у которого есть видео-сегменты (.ts / .m4s).</li>
+<li>Если в системе доступен <code class="inline-code">ffmpeg</code> — из первого сегмента извлекается кадр и сохраняется как <code class="inline-code">poster_auto.jpg</code>.</li>
+<li>Если ffmpeg недоступен — сервер рисует детерминированную градиентную заставку (цвет зависит от названия сериала) и сохраняет её как <code class="inline-code">poster_auto.jpg</code>.</li>
+</ol>
+<p>Этот эндпоинт <b>перезаписывает</b> существующий постер (force-regenerate). Авто-генерация при загрузке фрагментов, наоборот, срабатывает только если постера ещё нет.</p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сериала</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/series/1/poster-generate \
+  -H "Authorization: Bearer my-secret-token"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"posterPath": "series_1/poster_auto.jpg"}</pre>
+
+<div class="note">
+<b>Примечание:</b> авто-генерация запускается автоматически после успешной загрузки/дозагрузки
+фрагментов, если у сериала ещё нет постера. Если ffmpeg не установлен или извлечение кадра
+не удалось — используется градиентная заставка, так что постер всегда будет присутствовать.
+</div>
 </div>
 </div>
 
@@ -793,6 +992,8 @@ class Episode {
   final String? thumbnailPath;
   final double duration;
   final String? hlsMasterPath;
+  final double progressSeconds;  // <= новое: секунда остановки (0 если нет)
+  final bool completed;          // <= новое: досмотрено ли
 
   // URL для HLS плеера
   String? hlsUrl(String baseUrl) =>
@@ -805,13 +1006,47 @@ class Episode {
     thumbnailPath == null || thumbnailPath!.isEmpty
       ? null
       : "$baseUrl/media/$thumbnailPath";
+
+  // Продолжить просмотр или начать заново
+  bool get hasProgress => progressSeconds > 0 && !completed;
+}
+
+class WatchProgress {
+  final int episodeId;
+  final double positionSeconds;
+  final double durationSeconds;
+  final bool completed;
+  final String? updatedAt;
 }</pre>
 
 <h4>Порядок запросов в приложении</h4>
-<pre>1. GET /api/series              → список сериалов (главный экран)
-2. GET /api/series/{id}         → детали сериала + сезоны (экран сериала)
-3. GET /api/seasons/{id}/episodes → список серий сезона (экран сезона)
-4. GET /media/{hlsMasterPath}   → передача URL в HLS плеер (экран плеера)</pre>
+<pre>1. GET /api/series                       → список сериалов (главный экран)
+2. GET /api/series/{id}                  → детали сериала + сезоны (экран сериала)
+3. GET /api/seasons/{id}/episodes        → список серий (каждая с progressSeconds/completed)
+4. [открытие серии] GET /api/episodes/{id}/progress → с какой секунды начать
+5. GET /media/{hlsMasterPath}            → передача URL в HLS плеер
+6. [выход/пауза]  POST /api/episodes/{id}/progress   → сохранить позицию</pre>
+
+<h4>Dart — сохранение прогресса при выходе из плеера</h4>
+<pre>// При остановке/закрытии плеера (position в секундах):
+Future<void> saveProgress(int episodeId, Duration position, Duration total) async {
+  await http.post(
+    Uri.parse("$baseUrl/api/episodes/$episodeId/progress"),
+    headers: {"Content-Type": "application/json"},
+    body: jsonEncode({
+      "positionSeconds": position.inSeconds,
+      "durationSeconds": total.inSeconds,
+    }),
+  );
+}
+
+// При открытии серии — подсказка "Продолжить с {mm:ss}":
+final p = await http.get(Uri.parse("$baseUrl/api/episodes/$episodeId/progress"));
+final prog = WatchProgress.fromJson(jsonDecode(p.body));
+if (prog.positionSeconds > 0 && !prog.completed) {
+  final resumeAt = Duration(seconds: prog.positionSeconds.toInt());
+  // начать плеер с resumeAt
+}</pre>
 
 <h4>Dart-загрузка списка сериалов</h4>
 <pre>final baseUrl = "http://192.168.1.100:8080";

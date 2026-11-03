@@ -18,6 +18,7 @@ func (h *Handler) SetupRouter(token string) http.Handler {
 	mux.HandleFunc("/api/series", h.handleSeriesCollection)
 	mux.HandleFunc("/api/series/", h.handleSeriesItem) // trailing slash for {id}
 	mux.HandleFunc("/api/seasons/", h.handleSeasonEpisodes) // /api/seasons/{id}/episodes
+	mux.HandleFunc("/api/episodes/", h.handleEpisodeProgress) // /api/episodes/{id}/progress (public)
 
 	// ---- Admin API (auth required) ----
 	adminMux := http.NewServeMux()
@@ -160,6 +161,15 @@ func (h *Handler) handleAdminSeriesItem(w http.ResponseWriter, r *http.Request) 
 	if len(parts) == 5 && parts[4] == "poster" {
 		if r.Method == http.MethodPost {
 			h.UploadPoster(w, r)
+			return
+		}
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if len(parts) == 5 && parts[4] == "poster-generate" {
+		if r.Method == http.MethodPost {
+			h.GeneratePoster(w, r)
 			return
 		}
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)

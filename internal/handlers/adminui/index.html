@@ -612,12 +612,28 @@ async function showSeriesDetail(id) {
         }
       </div>
       <div class="modal-footer">
+        <button class="btn btn-sm" onclick="generatePoster(${s.id}, this)">&#127912; Обложка</button>
         <button class="btn btn-danger btn-sm" onclick="confirmDelete(${s.id}, '${escapeHtml(s.title)}')">Удалить сериал</button>
         <button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button>
       </div>
     </div>
   `;
   document.body.appendChild(modal);
+}
+
+// ---- Generate poster from a video fragment ----
+async function generatePoster(seriesId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Генерация...';
+  const { status, data } = await apiAdmin('POST', '/api/admin/series/' + seriesId + '/poster-generate');
+  btn.disabled = false;
+  btn.innerHTML = '&#127912; Обложка';
+  if (status === 200) {
+    toast('Обложка сгенерирована', 'success');
+    showSeriesDetail(seriesId);
+  } else {
+    toast(data.error || 'Ошибка генерации', 'error');
+  }
 }
 
 // ---- Delete ----

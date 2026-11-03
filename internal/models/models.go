@@ -26,6 +26,9 @@ type Episode struct {
 	ThumbnailPath  string  `json:"thumbnailPath,omitempty"`
 	Duration       float64 `json:"duration"` // seconds
 	HLSMasterPath  string  `json:"hlsMasterPath,omitempty"` // relative path to .m3u8
+	// Watch progress (filled from watch_progress table on read; 0 / false if none)
+	ProgressSeconds float64 `json:"progressSeconds,omitempty"`
+	Completed       bool    `json:"completed,omitempty"`
 }
 
 // CreateSeriesInput is the payload for creating a series (no ID).
@@ -48,4 +51,13 @@ type CreateEpisodeInput struct {
 	Title         string  `json:"title"`
 	Description   string  `json:"description"`
 	Duration      float64 `json:"duration"`
+}
+
+// WatchProgress records how far a viewer got in an episode (resume support).
+type WatchProgress struct {
+	EpisodeID       int64   `json:"episodeId"`
+	PositionSeconds float64 `json:"positionSeconds"` // where playback stopped
+	DurationSeconds float64 `json:"durationSeconds"` // total duration at last update
+	Completed       bool    `json:"completed"`
+	UpdatedAt       string  `json:"updatedAt,omitempty"`
 }
