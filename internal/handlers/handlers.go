@@ -327,9 +327,9 @@ func (h *Handler) UploadEpisodeFiles(w http.ResponseWriter, r *http.Request) {
 		))
 		h.DB.Exec(`UPDATE episodes SET hls_master_path = ? WHERE id = ?`, relPath, episodeID)
 
-		// record in episode_files
-		h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) VALUES (?, ?, 'master')`,
-			episodeID, masterHeader.Filename)
+		// record in episode_files (idempotent — avoid duplicates on re-upload)
+		h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) SELECT ?, ?, 'master' WHERE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = ? AND filename = ?)`,
+			episodeID, masterHeader.Filename, episodeID, masterHeader.Filename)
 	}
 
 	// save thumbnail
@@ -368,9 +368,152 @@ func (h *Handler) UploadEpisodeFiles(w http.ResponseWriter, r *http.Request) {
 			file.Close()
 			uploadedFiles = append(uploadedFiles, fileHeader.Filename)
 
-			h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) VALUES (?, ?, 'segment')`,
-				episodeID, fileHeader.Filename)
+			h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) SELECT ?, ?, 'segment' WHERE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = ? AND filename = ?)`,
+				episodeID, fileHeader.Filename, episodeID, fileHeader.Filename)
 		}
+	}
+
+	// return updated episode
+	var e models.Episode
+	h.DB.QueryRow(`SELECT id, season_id, episode_number, title, description, thumbnail_path, duration, hls_master_path
+		FROM episodes WHERE id = ?`, episodeID).
+		Scan(&e.ID, &e.SeasonID, &e.EpisodeNumber, &e.Title, &e.Description, &e.ThumbnailPath, &e.Duration, &e.HLSMasterPath)
+
+	h.respondJSON(w, 200, map[string]interface{}{
+		"episode": e,
+		"files":   uploadedFiles,
+	})
+}
+
+// POST /api/admin/episodes/{id}/segments — append HLS segment files to an
+// already-created episode. Unlike /upload (which is meant for the initial bulk
+// upload), this endpoint is designed for incremental uploads: you can call it
+// repeatedly with small batches of segments. Files are stored in the same
+// episode directory, existing files are overwritten, and DB rows are inserted
+// idempotently (no duplicates). This makes large episode uploads resilient to
+// network errors — a failed batch can simply be retried.
+//
+// Form fields (all optional except at least one of them must be present):
+//   - "master":     the .m3u8 playlist file (optional; sets/updates hls_master_path)
+//   - "files":      one or more segment files (.ts, .m4s, .m3u8)
+//   - "thumbnail":  optional poster/thumbnail image
+func (h *Handler) AppendEpisodeSegments(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "episodes", "{id}", "segments"]
+	if len(parts) != 5 || parts[4] != "segments" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	episodeID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid episode id")
+		return
+	}
+
+	// resolve season_id and series_id for building the directory path
+	var seasonID int64
+	err = h.DB.QueryRow(`SELECT season_id FROM episodes WHERE id = ?`, episodeID).Scan(&seasonID)
+	if err == sql.ErrNoRows {
+		h.respondError(w, 404, "episode not found")
+		return
+	}
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var seriesID int64
+	err = h.DB.QueryRow(`SELECT series_id FROM seasons WHERE id = ?`, seasonID).Scan(&seriesID)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	// build storage dir
+	epDir := filepath.Join(h.MediaDir,
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seasonID),
+		fmt.Sprintf("episode_%d", episodeID),
+	)
+	if err := os.MkdirAll(epDir, 0755); err != nil {
+		h.respondError(w, 500, "cannot create episode dir: "+err.Error())
+		return
+	}
+
+	// parse multipart: 32 MB max in memory, rest goes to disk
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		h.respondError(w, 400, "cannot parse multipart: "+err.Error())
+		return
+	}
+
+	uploadedFiles := []string{}
+
+	// save master playlist (optional, updates path)
+	if masterFile, masterHeader, err := r.FormFile("master"); err == nil {
+		defer masterFile.Close()
+		dstPath := filepath.Join(epDir, masterHeader.Filename)
+		if err := saveFile(masterFile, dstPath); err != nil {
+			h.respondError(w, 500, "cannot save master: "+err.Error())
+			return
+		}
+		uploadedFiles = append(uploadedFiles, masterHeader.Filename)
+
+		relPath := filepath.ToSlash(filepath.Join(
+			fmt.Sprintf("series_%d", seriesID),
+			fmt.Sprintf("season_%d", seasonID),
+			fmt.Sprintf("episode_%d", episodeID),
+			masterHeader.Filename,
+		))
+		h.DB.Exec(`UPDATE episodes SET hls_master_path = ? WHERE id = ?`, relPath, episodeID)
+		h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) SELECT ?, ?, 'master' WHERE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = ? AND filename = ?)`,
+			episodeID, masterHeader.Filename, episodeID, masterHeader.Filename)
+	}
+
+	// save thumbnail (optional)
+	if thumbFile, thumbHeader, err := r.FormFile("thumbnail"); err == nil {
+		defer thumbFile.Close()
+		dstPath := filepath.Join(epDir, thumbHeader.Filename)
+		if err := saveFile(thumbFile, dstPath); err != nil {
+			h.respondError(w, 500, "cannot save thumbnail: "+err.Error())
+			return
+		}
+		uploadedFiles = append(uploadedFiles, thumbHeader.Filename)
+
+		relPath := filepath.ToSlash(filepath.Join(
+			fmt.Sprintf("series_%d", seriesID),
+			fmt.Sprintf("season_%d", seasonID),
+			fmt.Sprintf("episode_%d", episodeID),
+			thumbHeader.Filename,
+		))
+		h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
+	}
+
+	// save segment files
+	if files := r.MultipartForm.File["files"]; len(files) > 0 {
+		for _, fileHeader := range files {
+			file, err := fileHeader.Open()
+			if err != nil {
+				h.respondError(w, 500, "cannot open file "+fileHeader.Filename+": "+err.Error())
+				return
+			}
+			dstPath := filepath.Join(epDir, fileHeader.Filename)
+			if err := saveFile(file, dstPath); err != nil {
+				file.Close()
+				h.respondError(w, 500, "cannot save "+fileHeader.Filename+": "+err.Error())
+				return
+			}
+			file.Close()
+			uploadedFiles = append(uploadedFiles, fileHeader.Filename)
+
+			h.DB.Exec(`INSERT INTO episode_files (episode_id, filename, file_type) SELECT ?, ?, 'segment' WHERE NOT EXISTS (SELECT 1 FROM episode_files WHERE episode_id = ? AND filename = ?)`,
+				episodeID, fileHeader.Filename, episodeID, fileHeader.Filename)
+		}
+	}
+
+	if len(uploadedFiles) == 0 {
+		h.respondError(w, 400, "no files provided (need master, files, or thumbnail)")
+		return
 	}
 
 	// return updated episode

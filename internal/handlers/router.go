@@ -188,14 +188,19 @@ func (h *Handler) handleAdminSeasons(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleAdminEpisodes(w http.ResponseWriter, r *http.Request) {
-	// /api/admin/episodes/{id}/upload → POST
+	// /api/admin/episodes/{id}/upload    → POST (initial bulk HLS upload)
+	// /api/admin/episodes/{id}/segments  → POST (append fragments in batches)
 	path := strings.Trim(r.URL.Path, "/")
 	parts := strings.Split(path, "/")
-	// ["api", "admin", "episodes", "{id}", "upload"]
+	// ["api", "admin", "episodes", "{id}", "upload" | "segments"]
 
-	if len(parts) == 5 && parts[4] == "upload" {
+	if len(parts) == 5 && (parts[4] == "upload" || parts[4] == "segments") {
 		if r.Method == http.MethodPost {
-			h.UploadEpisodeFiles(w, r)
+			if parts[4] == "upload" {
+				h.UploadEpisodeFiles(w, r)
+			} else {
+				h.AppendEpisodeSegments(w, r)
+			}
 			return
 		}
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)

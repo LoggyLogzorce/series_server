@@ -600,6 +600,7 @@ async function showSeriesDetail(id) {
                     <div style="display:flex;gap:6px;align-items:center">
                       ${ep.hlsMasterPath ? '<span class="badge badge-green">HLS</span>' : '<span class="badge badge-red">нет видео</span>'}
                       ${ep.hlsMasterPath ? '' : `<button class="btn btn-sm" onclick="uploadHlsToExisting(${ep.id})">&#8593; Загрузить HLS</button>`}
+                      <button class="btn btn-sm" onclick="addFragmentsToExisting(${ep.id})">&#43; Фрагменты</button>
                       <span class="tree-meta">${formatDuration(ep.duration)}</span>
                     </div>
                   </div>
@@ -931,20 +932,12 @@ async function uploadFilesStep() {
     return;
   }
 
-  const fd = new FormData();
-  if (wizardMaster) fd.append('master', wizardMaster);
-  if (wizardThumb) fd.append('thumbnail', wizardThumb);
-  for (const seg of wizardSegments) {
-    fd.append('files', seg);
-  }
-
-  // calculate total size
   let totalSize = 0;
   if (wizardMaster) totalSize += wizardMaster.size;
   if (wizardThumb) totalSize += wizardThumb.size;
   for (const seg of wizardSegments) totalSize += seg.size;
 
-  // replace wizard content with progress UI
+  // replace wizard content with dual progress UI
   const container = document.getElementById('addWizard');
   container.innerHTML = `
     <div class="card">
@@ -952,30 +945,45 @@ async function uploadFilesStep() {
         <h3 style="margin-bottom:8px">Загрузка файлов...</h3>
         <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
           Всего: ${formatSize(totalSize)}, ${(wizardSegments.length + (wizardMaster?1:0) + (wizardThumb?1:0))} файл(ов)
+          — загрузка пакетами по 8
         </p>
         <div id="progressArea"></div>
       </div>
     </div>
   `;
 
-  renderProgressUI(document.getElementById('progressArea'), totalSize);
+  const pui = buildDualProgress(document.getElementById('progressArea'));
+  pui.overall.setSub('Подготовка...');
 
-  const { status, data } = await uploadWithProgress(
+  const result = await uploadEpisodeFilesBatched(
     '/api/admin/episodes/' + wizardState.episodeId + '/upload',
-    fd, authToken,
-    (p) => updateProgressUI(p.percent, p.loaded, p.total, p.speedMBs)
+    wizardSegments, wizardMaster, wizardThumb,
+    (p) => {
+      if (p.phase === 'batch-start') {
+        pui.current.setSub('Пакет ' + (p.batchIndex + 1) + '/' + p.batchTotal);
+        pui.current.setPercent(0);
+        pui.setStatus(p.status);
+      } else if (p.phase === 'batch-progress') {
+        pui.overall.setPercent(p.overallPercent, p.overallCount + '/' + p.overallTotal + ' файлов');
+        pui.current.setPercent(p.batchPercent);
+        pui.current.setSpeed(p.speedMBs);
+      } else if (p.phase === 'retry') {
+        pui.setStatus(p.status);
+      }
+    }
   );
 
-  if (status !== 200) {
-    toast(data.error || 'Ошибка загрузки', 'error');
+  if (!result.ok) {
+    pui.setStatus(`<span style="color:var(--red)">Ошибка загрузки: ${escapeHtml(result.error)}. Загружено ${result.uploaded}/${result.total}. Уже загруженные файлы сохранены — можно дозагрузить остальные позже через "Фрагменты".</span>`);
     container.innerHTML = `
       <div class="card">
         <div class="card-body" style="text-align:center;padding:40px">
           <div style="font-size:48px;color:var(--red)">&#10007;</div>
-          <h3 style="margin-top:12px">Ошибка загрузки</h3>
-          <p style="color:var(--text-muted);margin-top:8px">${escapeHtml(data.error || 'Unknown error')}</p>
-          <div style="margin-top:20px">
-            <button class="btn" onclick="wizardState.step=4; renderWizard()">&#8592; Назад</button>
+          <h3 style="margin-top:12px">Частичная загрузка</h3>
+          <p style="color:var(--text-muted);margin-top:8px">Загружено ${result.uploaded} из ${result.total} файлов.</p>
+          <div style="margin-top:20px;display:flex;gap:10px;justify-content:center">
+            <button class="btn" onclick="navigate('series')">К списку сериалов</button>
+            <button class="btn btn-primary" onclick="navigate('series')">ОК</button>
           </div>
         </div>
       </div>
@@ -989,7 +997,7 @@ async function uploadFilesStep() {
       <div class="card-body" style="text-align:center;padding:40px">
         <div style="font-size:48px">&#10003;</div>
         <h3 style="margin-top:12px">Сериал добавлен!</h3>
-        <p style="color:var(--text-muted);margin-top:8px">Загружено файлов: ${data.files.length}</p>
+        <p style="color:var(--text-muted);margin-top:8px">Загружено файлов: ${result.uploaded}</p>
         <div style="margin-top:20px;display:flex;gap:10px;justify-content:center">
           <button class="btn" onclick="navigate('series')">К списку сериалов</button>
           <button class="btn btn-primary" onclick="addMoreEpisodes()">Добавить ещё серию</button>
@@ -1140,6 +1148,161 @@ async function doAddEpisode(seasonId, btn) {
   }
 }
 
+// ---- Add fragments to an existing episode (incremental / resumable) ----
+function addFragmentsToExisting(episodeId) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:520px">
+      <div class="modal-header">
+        <h3>Добавить фрагменты</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">
+          Загрузите недостающие .ts/.m4s сегменты. Можно загружать частями — при обрыве сети
+          пакет будет повторён автоматически, а уже загруженные файлы сохранятся.
+          Опционально обновите master .m3u8.
+        </p>
+        <div class="form-group">
+          <label>Master плейлист (.m3u8) — опционально</label>
+          <div class="upload-zone" onclick="document.getElementById('af-masterFile').click()">
+            <div class="icon">&#128196;</div>
+            <div class="text">Выберите .m3u8 (обновит плейлист)</div>
+          </div>
+          <input type="file" id="af-masterFile" accept=".m3u8" class="hidden" onchange="onAfFileSelected(this, 'master')">
+          <div id="af-masterList" class="file-list"></div>
+        </div>
+        <div class="form-group">
+          <label>Видео-сегменты (.ts, .m4s) — можно много</label>
+          <div class="upload-zone" onclick="document.getElementById('af-segmentFiles').click()">
+            <div class="icon">&#128193;</div>
+            <div class="text">Выберите один или несколько файлов</div>
+          </div>
+          <input type="file" id="af-segmentFiles" accept=".ts,.m4s,.m3u8" multiple class="hidden" onchange="onAfFilesSelected(this)">
+          <div id="af-segmentList" class="file-list"></div>
+        </div>
+        <div class="form-group">
+          <label>Превью серии (опционально)</label>
+          <div class="upload-zone" onclick="document.getElementById('af-thumbFile').click()">
+            <div class="icon">&#128247;</div>
+            <div class="text">Выберите изображение</div>
+          </div>
+          <input type="file" id="af-thumbFile" accept="image/*" class="hidden" onchange="onAfFileSelected(this, 'thumb')">
+          <div id="af-thumbList" class="file-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="doAddFragments(${episodeId}, this)">Загрузить</button>
+      </div>
+    </div>
+  `;
+  // reset state
+  window._afMaster = null;
+  window._afSegments = [];
+  window._afThumb = null;
+  document.body.appendChild(modal);
+}
+
+function onAfFileSelected(input, type) {
+  const file = input.files[0];
+  if (!file) return;
+  if (type === 'master') {
+    window._afMaster = file;
+    document.getElementById('af-masterList').innerHTML =
+      `<div class="file-item"><span class="name">${file.name}</span><span class="size">${formatSize(file.size)}</span></div>`;
+  }
+  if (type === 'thumb') {
+    window._afThumb = file;
+    document.getElementById('af-thumbList').innerHTML =
+      `<div class="file-item"><span class="name">${file.name}</span><span class="size">${formatSize(file.size)}</span></div>`;
+  }
+}
+
+function onAfFilesSelected(input) {
+  window._afSegments = Array.from(input.files);
+  const el = document.getElementById('af-segmentList');
+  el.innerHTML = window._afSegments.map(f => `
+    <div class="file-item">
+      <span class="name">${f.name}</span>
+      <span class="size">${formatSize(f.size)}</span>
+    </div>
+  `).join('');
+}
+
+async function doAddFragments(episodeId, btn) {
+  const segments = window._afSegments || [];
+  const master = window._afMaster || null;
+  const thumb = window._afThumb || null;
+  if (segments.length === 0 && !master && !thumb) {
+    toast('Выберите хотя бы один файл', 'error');
+    return;
+  }
+
+  const modalBody = btn.closest('.modal').querySelector('.modal-body');
+  const modalFooter = btn.closest('.modal').querySelector('.modal-footer');
+  modalFooter.style.display = 'none';
+
+  let totalSize = 0;
+  if (master) totalSize += master.size;
+  if (thumb) totalSize += thumb.size;
+  for (const seg of segments) totalSize += seg.size;
+
+  modalBody.innerHTML = `
+    <h3 style="margin-bottom:8px">Дозагрузка фрагментов...</h3>
+    <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
+      Всего: ${formatSize(totalSize)}, ${(segments.length + (master?1:0) + (thumb?1:0))} файл(ов)
+      — загрузка пакетами по 8
+    </p>
+    <div id="progressArea"></div>
+  `;
+
+  const pui = buildDualProgress(document.getElementById('progressArea'));
+  pui.overall.setSub('Подготовка...');
+
+  const result = await uploadEpisodeFilesBatched(
+    '/api/admin/episodes/' + episodeId + '/segments',
+    segments, master, thumb,
+    (p) => {
+      if (p.phase === 'batch-start') {
+        pui.current.setSub('Пакет ' + (p.batchIndex + 1) + '/' + p.batchTotal);
+        pui.current.setPercent(0);
+        pui.setStatus(p.status);
+      } else if (p.phase === 'batch-progress') {
+        pui.overall.setPercent(p.overallPercent, p.overallCount + '/' + p.overallTotal + ' файлов');
+        pui.current.setPercent(p.batchPercent);
+        pui.current.setSpeed(p.speedMBs);
+      } else if (p.phase === 'retry') {
+        pui.setStatus(p.status);
+      }
+    }
+  );
+
+  if (!result.ok) {
+    modalBody.innerHTML = `
+      <div style="text-align:center;padding:20px">
+        <div style="font-size:36px;color:var(--red)">&#10007;</div>
+        <h3 style="margin-top:8px">Частичная загрузка</h3>
+        <p style="color:var(--text-muted);margin-top:8px;font-size:13px">
+          Загружено ${result.uploaded} из ${result.total}. Уже загруженные файлы сохранены.
+          Повторите загрузку оставшихся фрагментов — они добавятся к существующим.
+        </p>
+      </div>
+    `;
+    modalFooter.style.display = '';
+    modalFooter.innerHTML = `<button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button>`;
+    return;
+  }
+
+  toast('Добавлено фрагментов: ' + result.uploaded, 'success');
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+  if (window._currentDetailSeriesId) {
+    showSeriesDetail(window._currentDetailSeriesId);
+  }
+}
+
 // ---- Upload HLS to existing episode ----
 function uploadHlsToExisting(episodeId) {
   const modal = document.createElement('div');
@@ -1229,20 +1392,12 @@ async function doUploadHls(episodeId, btn) {
     return;
   }
 
-  // calculate total size
   let totalSize = 0;
   if (window._exMaster) totalSize += window._exMaster.size;
   if (window._exThumb) totalSize += window._exThumb.size;
   for (const seg of window._exSegments) totalSize += seg.size;
 
-  const fd = new FormData();
-  if (window._exMaster) fd.append('master', window._exMaster);
-  if (window._exThumb) fd.append('thumbnail', window._exThumb);
-  for (const seg of window._exSegments) {
-    fd.append('files', seg);
-  }
-
-  // replace modal body with progress
+  // replace modal body with dual progress
   const modalBody = btn.closest('.modal').querySelector('.modal-body');
   const modalFooter = btn.closest('.modal').querySelector('.modal-footer');
   modalFooter.style.display = 'none';
@@ -1250,25 +1405,41 @@ async function doUploadHls(episodeId, btn) {
     <h3 style="margin-bottom:8px">Загрузка файлов...</h3>
     <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">
       Всего: ${formatSize(totalSize)}, ${(window._exSegments.length + (window._exMaster?1:0) + (window._exThumb?1:0))} файл(ов)
+      — загрузка пакетами по 8
     </p>
     <div id="progressArea"></div>
   `;
 
-  renderProgressUI(document.getElementById('progressArea'), totalSize);
+  const pui = buildDualProgress(document.getElementById('progressArea'));
+  pui.overall.setSub('Подготовка...');
 
-  const { status, data } = await uploadWithProgress(
+  const result = await uploadEpisodeFilesBatched(
     '/api/admin/episodes/' + episodeId + '/upload',
-    fd, authToken,
-    (p) => updateProgressUI(p.percent, p.loaded, p.total, p.speedMBs)
+    window._exSegments, window._exMaster, window._exThumb,
+    (p) => {
+      if (p.phase === 'batch-start') {
+        pui.current.setSub('Пакет ' + (p.batchIndex + 1) + '/' + p.batchTotal);
+        pui.current.setPercent(0);
+        pui.setStatus(p.status);
+      } else if (p.phase === 'batch-progress') {
+        pui.overall.setPercent(p.overallPercent, p.overallCount + '/' + p.overallTotal + ' файлов');
+        pui.current.setPercent(p.batchPercent);
+        pui.current.setSpeed(p.speedMBs);
+      } else if (p.phase === 'retry') {
+        pui.setStatus(p.status);
+      }
+    }
   );
 
-  if (status !== 200) {
-    toast(data.error || 'Ошибка загрузки', 'error');
+  if (!result.ok) {
     modalBody.innerHTML = `
       <div style="text-align:center;padding:20px">
         <div style="font-size:36px;color:var(--red)">&#10007;</div>
-        <h3 style="margin-top:8px">Ошибка загрузки</h3>
-        <p style="color:var(--text-muted);margin-top:8px;font-size:13px">${escapeHtml(data.error || 'Unknown error')}</p>
+        <h3 style="margin-top:8px">Частичная загрузка</h3>
+        <p style="color:var(--text-muted);margin-top:8px;font-size:13px">
+          Загружено ${result.uploaded} из ${result.total}. Уже загруженные файлы сохранены.
+          Дозагрузите остальное через "Фрагменты".
+        </p>
       </div>
     `;
     modalFooter.style.display = '';
@@ -1276,7 +1447,7 @@ async function doUploadHls(episodeId, btn) {
     return;
   }
 
-  toast('Загружено файлов: ' + data.files.length, 'success');
+  toast('Загружено файлов: ' + result.uploaded, 'success');
   document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
   if (window._currentDetailSeriesId) {
     showSeriesDetail(window._currentDetailSeriesId);
@@ -1342,41 +1513,125 @@ function uploadWithProgress(path, formData, authToken, onProgress) {
   });
 }
 
-// Render progress UI inside a container element
-function renderProgressUI(container, totalSize) {
+// Build a self-contained progress bar inside a container element.
+// Returns an object with setPercent / setSub / setSpeed helpers.
+// Uses a unique random id prefix so multiple bars can coexist on one page.
+function buildProgressBar(container, subLabel) {
+  const id = 'pb_' + Math.random().toString(36).slice(2, 9);
   container.innerHTML = `
     <div class="progress-container">
       <div class="progress-bar-wrap">
-        <div class="progress-bar-fill" id="progFill" style="width:0%"></div>
-        <div class="progress-bar-text" id="progText">0%</div>
+        <div class="progress-bar-fill" id="${id}_fill" style="width:0%"></div>
+        <div class="progress-bar-text" id="${id}_text">0%</div>
       </div>
       <div class="progress-info">
-        <span id="progBytes">0 B / ${formatSize(totalSize)}</span>
-        <span class="progress-speed" id="progSpeed"></span>
+        <span id="${id}_sub">${subLabel || ''}</span>
+        <span class="progress-speed" id="${id}_speed"></span>
       </div>
-    </div>
-  `;
+    </div>`;
+  return {
+    setPercent(p, label) {
+      const f = document.getElementById(id + '_fill');
+      const t = document.getElementById(id + '_text');
+      if (f) f.style.width = p + '%';
+      if (t) t.textContent = (label !== undefined) ? label : (p + '%');
+    },
+    setSub(t) { const s = document.getElementById(id + '_sub'); if (s) s.textContent = t; },
+    setSpeed(mbs) {
+      const s = document.getElementById(id + '_speed');
+      if (!s) return;
+      if (mbs >= 1) s.textContent = mbs.toFixed(1) + ' MB/s';
+      else if (mbs > 0) s.textContent = (mbs * 1024).toFixed(0) + ' KB/s';
+      else s.textContent = '';
+    }
+  };
 }
 
-function updateProgressUI(percent, loaded, total, speedMBs) {
-  const fill = document.getElementById('progFill');
-  const text = document.getElementById('progText');
-  const bytes = document.getElementById('progBytes');
-  const speed = document.getElementById('progSpeed');
-  if (fill) fill.style.width = percent + '%';
-  if (text) text.textContent = percent + '%';
-  if (bytes) bytes.textContent = formatSize(loaded) + ' / ' + formatSize(total);
-  if (speed) {
-    if (speedMBs > 0) {
-      if (speedMBs >= 1) {
-        speed.textContent = speedMBs.toFixed(1) + ' MB/s';
+// Build two stacked progress bars (overall + current batch) plus a status line.
+function buildDualProgress(container) {
+  container.innerHTML = `
+    <div id="dpOverall"></div>
+    <div id="dpCurrent" style="margin-top:12px"></div>
+    <div id="dpStatus" style="margin-top:10px;font-size:13px;color:var(--text-muted)"></div>
+  `;
+  const overall = buildProgressBar(document.getElementById('dpOverall'), '');
+  const current = buildProgressBar(document.getElementById('dpCurrent'), '');
+  const status = document.getElementById('dpStatus');
+  return {
+    overall, current,
+    setStatus(t) { if (status) status.innerHTML = t; }
+  };
+}
+
+// Upload HLS files in resilient batches.
+// Splits segments into batches of BATCH_SIZE; each batch is a separate request
+// (so a network failure only loses one small batch, which is retried).
+// onProgress receives: { phase, batchIndex, batchTotal, overallCount,
+//   overallTotal, overallPercent, batchPercent, speedMBs, status }
+// Returns { ok, uploaded, total, error, batchIndex }
+async function uploadEpisodeFilesBatched(endpointPath, segments, master, thumb, onProgress) {
+  const BATCH_SIZE = 8;
+  const total = segments.length + (master ? 1 : 0) + (thumb ? 1 : 0);
+  if (total === 0) return { ok: false, uploaded: 0, total: 0, error: 'no files' };
+
+  const batches = [];
+  batches.push({ segments: segments.slice(0, BATCH_SIZE), master: master, thumb: thumb });
+  let idx = BATCH_SIZE;
+  while (idx < segments.length) {
+    batches.push({ segments: segments.slice(idx, idx + BATCH_SIZE), master: null, thumb: null });
+    idx += BATCH_SIZE;
+  }
+
+  let uploaded = 0;
+  for (let bi = 0; bi < batches.length; bi++) {
+    const batch = batches[bi];
+    const batchCount = batch.segments.length + (batch.master ? 1 : 0) + (batch.thumb ? 1 : 0);
+    let attempt = 0, ok = false, err = '';
+    while (attempt < 3 && !ok) {
+      attempt++;
+      const fd = new FormData();
+      if (batch.master) fd.append('master', batch.master);
+      if (batch.thumb) fd.append('thumbnail', batch.thumb);
+      for (const s of batch.segments) fd.append('files', s);
+
+      if (onProgress) onProgress({
+        phase: 'batch-start', batchIndex: bi, batchTotal: batches.length,
+        overallCount: uploaded, overallTotal: total, batchCount,
+        status: `Пакет ${bi + 1}/${batches.length} — попытка ${attempt}...`
+      });
+
+      const res = await uploadWithProgress(endpointPath, fd, authToken, (p) => {
+        const doneInBatch = (p.loaded / p.total) * batchCount;
+        const overallPercent = Math.round(((uploaded + doneInBatch) / total) * 100);
+        if (onProgress) onProgress({
+          phase: 'batch-progress', batchIndex: bi, batchTotal: batches.length,
+          overallCount: uploaded + Math.round(doneInBatch), overallTotal: total,
+          overallPercent: overallPercent, batchPercent: p.percent,
+          speedMBs: p.speedMBs, batchCount,
+          status: `Пакет ${bi + 1}/${batches.length}`
+        });
+      });
+
+      if (res.status === 200) {
+        ok = true;
+        uploaded += batchCount;
       } else {
-        speed.textContent = (speedMBs * 1024).toFixed(0) + ' KB/s';
+        err = res.data.error || ('HTTP ' + res.status);
+        if (attempt < 3) {
+          if (onProgress) onProgress({
+            phase: 'retry', batchIndex: bi, batchTotal: batches.length,
+            overallCount: uploaded, overallTotal: total,
+            status: `Ошибка пакета ${bi + 1}: ${escapeHtml(err)}. Повтор через 1 с...`
+          });
+          await new Promise(r => setTimeout(r, 1000));
+        }
       }
-    } else {
-      speed.textContent = '';
+    }
+    if (!ok) {
+      return { ok: false, uploaded, total, error: err, batchIndex: bi };
     }
   }
+  return { ok: true, uploaded, total };
 }
 
 // ---- Helpers ----
