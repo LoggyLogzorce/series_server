@@ -499,6 +499,7 @@ async function loadSeries() {
 
 // ---- Series Detail Modal ----
 async function showSeriesDetail(id) {
+  window._currentDetailSeriesId = id;
   const data = await apiGet('/api/series/' + id);
   if (data.error) { toast(data.error, 'error'); return; }
 
@@ -529,13 +530,19 @@ async function showSeriesDetail(id) {
           ${s.genre ? `<span>&#127916; ${escapeHtml(s.genre)}</span>` : ''}
         </div>
 
-        <h4 style="font-size:13px;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px">Сезоны и серии</h4>
-        ${seasonsWithEps.length === 0 ? '<div class="empty-state" style="padding:20px"><div class="text">Нет сезонов</div></div>' :
+        <h4 style="font-size:13px;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center">
+          <span>Сезоны и серии</span>
+          <button class="btn btn-primary btn-sm" onclick="addSeasonToExisting(${s.id})">&#10133; Сезон</button>
+        </h4>
+        ${seasonsWithEps.length === 0 ? '<div class="empty-state" style="padding:20px"><div class="text">Нет сезонов. Нажмите "Сезон" чтобы добавить.</div></div>' :
           seasonsWithEps.map(season => `
             <div class="tree-item season">
               <div class="tree-label">
                 <span class="tree-title">Сезон ${season.seasonNumber}${season.title ? ' · ' + escapeHtml(season.title) : ''}</span>
-                <span class="badge badge-green">${season.episodes.length} серий</span>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <span class="badge badge-green">${season.episodes.length} серий</span>
+                  <button class="btn btn-sm btn-primary" onclick="addEpisodeToExisting(${season.id})">&#10133; Серия</button>
+                </div>
               </div>
               ${season.episodes.map(ep => `
                 <div class="tree-item episode" style="margin-top:8px">
@@ -543,6 +550,7 @@ async function showSeriesDetail(id) {
                     <span class="tree-title">Серия ${ep.episodeNumber} · ${escapeHtml(ep.title)}</span>
                     <div style="display:flex;gap:6px;align-items:center">
                       ${ep.hlsMasterPath ? '<span class="badge badge-green">HLS</span>' : '<span class="badge badge-red">нет видео</span>'}
+                      ${ep.hlsMasterPath ? '' : `<button class="btn btn-sm" onclick="uploadHlsToExisting(${ep.id})">&#8593; Загрузить HLS</button>`}
                       <span class="tree-meta">${formatDuration(ep.duration)}</span>
                     </div>
                   </div>
@@ -913,6 +921,250 @@ function addMoreEpisodes() {
     const inp = document.getElementById('f-epNum');
     if (inp) { inp.value = parseInt(inp.value) + 1; }
   }, 50);
+}
+
+// ---- Add season to existing series ----
+function addSeasonToExisting(seriesId) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:440px">
+      <div class="modal-header">
+        <h3>Добавить сезон</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Номер сезона *</label>
+          <input class="form-input" id="ex-seasonNum" type="number" value="1" min="1">
+        </div>
+        <div class="form-group">
+          <label>Название сезона (опционально)</label>
+          <input class="form-input" id="ex-seasonTitle" placeholder="Season 1">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="doAddSeason(${seriesId}, this)">Создать</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+
+async function doAddSeason(seriesId, btn) {
+  const num = parseInt(document.getElementById('ex-seasonNum').value);
+  if (!num || num < 1) { toast('Введите номер сезона', 'error'); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Создание...';
+
+  const body = {
+    seasonNumber: num,
+    title: document.getElementById('ex-seasonTitle').value.trim(),
+  };
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/series/' + seriesId + '/seasons', body);
+  if (status !== 201) {
+    toast(data.error || 'Ошибка', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Создать';
+    return;
+  }
+
+  toast('Сезон ' + num + ' создан', 'success');
+  // close all modals and reopen series detail
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+  showSeriesDetail(seriesId);
+}
+
+// ---- Add episode to existing season ----
+function addEpisodeToExisting(seasonId) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:480px">
+      <div class="modal-header">
+        <h3>Добавить серию</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Номер серии *</label>
+            <input class="form-input" id="ex-epNum" type="number" value="1" min="1">
+          </div>
+          <div class="form-group">
+            <label>Длительность (сек)</label>
+            <input class="form-input" id="ex-epDur" type="number" step="0.1" placeholder="3480">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Название серии</label>
+          <input class="form-input" id="ex-epTitle" placeholder="Pilot">
+        </div>
+        <div class="form-group">
+          <label>Описание серии</label>
+          <textarea class="form-textarea" id="ex-epDesc" placeholder="Описание серии"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="doAddEpisode(${seasonId}, this)">Создать</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+
+async function doAddEpisode(seasonId, btn) {
+  const num = parseInt(document.getElementById('ex-epNum').value);
+  if (!num || num < 1) { toast('Введите номер серии', 'error'); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Создание...';
+
+  const body = {
+    episodeNumber: num,
+    title: document.getElementById('ex-epTitle').value.trim(),
+    description: document.getElementById('ex-epDesc').value.trim(),
+    duration: parseFloat(document.getElementById('ex-epDur').value) || 0,
+  };
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/seasons/' + seasonId + '/episodes', body);
+  if (status !== 201) {
+    toast(data.error || 'Ошибка', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Создать';
+    return;
+  }
+
+  toast('Серия ' + num + ' создана', 'success');
+
+  // Find the series ID by looking at the open detail modal
+  // We need to reopen the detail modal. Get seriesId from the closest open modal context.
+  // Instead of tracking, we'll just close everything and let user click again.
+  // Better: store current detail seriesId globally.
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+  if (window._currentDetailSeriesId) {
+    showSeriesDetail(window._currentDetailSeriesId);
+  }
+}
+
+// ---- Upload HLS to existing episode ----
+function uploadHlsToExisting(episodeId) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:520px">
+      <div class="modal-header">
+        <h3>Загрузка HLS</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">
+          Загрузите .m3u8 плейлист и видео-сегменты (.ts/.m4s).
+          Также можно добавить превью (thumbnail).
+        </p>
+        <div class="form-group">
+          <label>Master плейлист (.m3u8)</label>
+          <div class="upload-zone" onclick="document.getElementById('ex-masterFile').click()">
+            <div class="icon">&#128196;</div>
+            <div class="text">Выберите .m3u8 файл</div>
+          </div>
+          <input type="file" id="ex-masterFile" accept=".m3u8" class="hidden" onchange="onExFileSelected(this, 'master')">
+          <div id="ex-masterList" class="file-list"></div>
+        </div>
+        <div class="form-group">
+          <label>Видео-сегменты (.ts, .m4s) — можно несколько</label>
+          <div class="upload-zone" onclick="document.getElementById('ex-segmentFiles').click()">
+            <div class="icon">&#128193;</div>
+            <div class="text">Выберите один или несколько файлов</div>
+          </div>
+          <input type="file" id="ex-segmentFiles" accept=".ts,.m4s,.m3u8" multiple class="hidden" onchange="onExFilesSelected(this)">
+          <div id="ex-segmentList" class="file-list"></div>
+        </div>
+        <div class="form-group">
+          <label>Превью серии (опционально)</label>
+          <div class="upload-zone" onclick="document.getElementById('ex-thumbFile').click()">
+            <div class="icon">&#128247;</div>
+            <div class="text">Выберите изображение</div>
+          </div>
+          <input type="file" id="ex-thumbFile" accept="image/*" class="hidden" onchange="onExFileSelected(this, 'thumb')">
+          <div id="ex-thumbList" class="file-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="doUploadHls(${episodeId}, this)">Загрузить</button>
+      </div>
+    </div>
+  `;
+  // reset state
+  window._exMaster = null;
+  window._exSegments = [];
+  window._exThumb = null;
+  document.body.appendChild(modal);
+}
+
+function onExFileSelected(input, type) {
+  const file = input.files[0];
+  if (!file) return;
+  if (type === 'master') {
+    window._exMaster = file;
+    document.getElementById('ex-masterList').innerHTML =
+      `<div class="file-item"><span class="name">${file.name}</span><span class="size">${formatSize(file.size)}</span></div>`;
+  }
+  if (type === 'thumb') {
+    window._exThumb = file;
+    document.getElementById('ex-thumbList').innerHTML =
+      `<div class="file-item"><span class="name">${file.name}</span><span class="size">${formatSize(file.size)}</span></div>`;
+  }
+}
+
+function onExFilesSelected(input) {
+  window._exSegments = Array.from(input.files);
+  const el = document.getElementById('ex-segmentList');
+  el.innerHTML = window._exSegments.map(f => `
+    <div class="file-item">
+      <span class="name">${f.name}</span>
+      <span class="size">${formatSize(f.size)}</span>
+    </div>
+  `).join('');
+}
+
+async function doUploadHls(episodeId, btn) {
+  if (!window._exMaster && window._exSegments.length === 0) {
+    toast('Выберите хотя бы один файл', 'error');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Загрузка...';
+
+  const fd = new FormData();
+  if (window._exMaster) fd.append('master', window._exMaster);
+  if (window._exThumb) fd.append('thumbnail', window._exThumb);
+  for (const seg of window._exSegments) {
+    fd.append('files', seg);
+  }
+
+  const { status, data } = await apiAdmin('POST', '/api/admin/episodes/' + episodeId + '/upload', fd);
+  if (status !== 200) {
+    toast(data.error || 'Ошибка загрузки', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Загрузить';
+    return;
+  }
+
+  toast('Загружено файлов: ' + data.files.length, 'success');
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+  if (window._currentDetailSeriesId) {
+    showSeriesDetail(window._currentDetailSeriesId);
+  }
 }
 
 // ---- Helpers ----
