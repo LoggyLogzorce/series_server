@@ -201,10 +201,12 @@ footer { padding: 32px 0; border-top: 1px solid var(--border); margin-top: 48px;
 <div class="group">
 <div class="group-label">Управление (auth)</div>
 <li><a href="#create-series">POST /api/admin/series</a></li>
+<li><a href="#update-series">PUT /api/admin/series/{id}</a></li>
 <li><a href="#create-season">POST /api/admin/series/{id}/seasons</a></li>
 <li><a href="#create-episode">POST /api/admin/seasons/{id}/episodes</a></li>
 <li><a href="#upload-files">POST /api/admin/episodes/{id}/upload</a></li>
 <li><a href="#append-segments">POST /api/admin/episodes/{id}/segments</a></li>
+<li><a href="#upload-episode-poster">POST /api/admin/episodes/{id}/poster</a></li>
 <li><a href="#upload-poster">POST /api/admin/series/{id}/poster</a></li>
 <li><a href="#generate-poster">POST /api/admin/series/{id}/poster-generate</a></li>
 <li><a href="#delete-series">DELETE /api/admin/series/{id}</a></li>
@@ -630,6 +632,53 @@ String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
 </div>
 </div>
 
+<!-- PUT /api/admin/series/{id} -->
+<div class="endpoint" id="update-series">
+<div class="endpoint-header">
+<span class="method PUT">PUT</span>
+<span class="path">/api/admin/series/<span class="param">{id}</span></span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Обновляет метаданные существующего сериала. Можно передать любую комбинацию полей — обновляются только те, что переданы; остальные сохраняют текущее значение.</p>
+<p><b>Content-Type:</b> <code class="inline-code">application/json</code></p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID сериала</td></tr>
+</table>
+</div>
+
+<h4>Тело запроса (JSON, все поля опциональны)</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>title</code></td><td>string</td><td>Название (не может быть пустым, если передано)</td></tr>
+<tr><td><code>description</code></td><td>string</td><td>Описание</td></tr>
+<tr><td><code>year</code></td><td>int</td><td>Год выпуска</td></tr>
+<tr><td><code>genre</code></td><td>string</td><td>Жанр</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X PUT http://localhost:8080/api/admin/series/1 \
+  -H "Authorization: Bearer my-secret-token" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Breaking Bad","year":2008}'</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"id":1,"title":"Breaking Bad","description":"","posterPath":"","year":2008,"genre":"Crime Drama","createdAt":"2026-11-03 11:03:04"}</pre>
+
+<h4>Ошибки</h4>
+<pre>404 {"error": "series not found"}            # сериал с таким id не существует
+400 {"error": "title cannot be empty"}       # title передан пустым
+400 {"error": "no fields to update"}         # тело пустое / ни одного поля
+400 {"error": "invalid series id"}           # id не число</pre>
+</div>
+</div>
+
 <!-- POST /api/admin/series/{id}/seasons -->
 <div class="endpoint" id="create-season">
 <div class="endpoint-header">
@@ -769,6 +818,15 @@ String hlsUrl = "$baseUrl/media/${episode.hlsMasterPath}";
 HLS-плеер в Flutter будет запрашивать сегменты по тому же пути:
 <code class="inline-code">/media/series_1/season_1/episode_1/segment_0000.ts</code>
 </div>
+
+<div class="note">
+<b>Авто-обложка серии:</b> если у эпизода ещё нет обложки (<code class="inline-code">thumbnail_path</code> пуст),
+сервер автоматически сгенерирует её после загрузки: сначала пытается извлечь кадр из первого
+видео-сегмента через <code class="inline-code">ffmpeg</code>, а при неудаче (нет ffmpeg / сбой) —
+рисует градиентную заставку. Алгоритм полностью аналогичен авто-генерации обложки сериала.
+Явная загрузка превью (<code class="inline-code">thumbnail</code>) или замена через
+<code class="inline-code">POST /api/admin/episodes/{id}/poster</code> имеет приоритет и блокирует авто-генерацию.
+</div>
 </div>
 </div>
 
@@ -828,6 +886,54 @@ HLS-плеер в Flutter будет запрашивать сегменты п�
 <code class="inline-code">400 {"error":"no files provided (need master, files, or thumbnail)"}</code>.
 (Для сравнения, <code class="inline-code">/upload</code> такого ограничения не имеет и вернёт пустой список файлов.)
 </div>
+
+<div class="note">
+<b>Авто-обложка серии:</b> если у эпизода ещё нет обложки, сервер автоматически сгенерирует её
+после дозагрузки сегментов: <code class="inline-code">ffmpeg</code> из первого сегмента → градиент-фоллбэк
+(как для обложки сериала). Явная загрузка превью или замена через
+<code class="inline-code">POST /api/admin/episodes/{id}/poster</code> имеет приоритет.
+</div>
+</div>
+</div>
+
+<!-- POST /api/admin/episodes/{id}/poster -->
+<div class="endpoint" id="upload-episode-poster">
+<div class="endpoint-header">
+<span class="method POST">POST</span>
+<span class="path">/api/admin/episodes/<span class="param">{id}</span>/poster</span>
+<span class="auth-badge yes">auth</span>
+</div>
+<div class="endpoint-body">
+<p>Заменяет обложку (thumbnail) конкретной серии. Изображение сохраняется в каталог эпизода, а поле <code class="inline-code">thumbnail_path</code> в БД обновляется. Видео-файлы при этом не затрагиваются.</p>
+<p><b>Content-Type:</b> <code class="inline-code">multipart/form-data</code></p>
+
+<h4>Параметры пути</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Параметр</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>id</code></td><td><span class="type-int">int64</span></td><td>ID эпизода</td></tr>
+</table>
+</div>
+
+<h4>Multipart-поля</h4>
+<div class="table-wrap">
+<table>
+<tr><th>Поле</th><th>Тип</th><th>Описание</th></tr>
+<tr><td><code>poster</code></td><td>file</td><td>Файл изображения (.jpg, .png)</td></tr>
+</table>
+</div>
+
+<h4>Пример (curl)</h4>
+<pre>curl -X POST http://localhost:8080/api/admin/episodes/1/poster \
+  -H "Authorization: Bearer my-secret-token" \
+  -F "poster=@cover.jpg"</pre>
+
+<h4>Ответ <code>200 OK</code></h4>
+<pre>{"thumbnailPath": "series_1/season_1/episode_1/cover.jpg"}</pre>
+
+<h4>Ошибки</h4>
+<pre>404 {"error": "episode not found"}       # эпизод с таким id не существует
+400 {"error": "poster file is required"}  # поле poster не передано</pre>
 </div>
 </div>
 

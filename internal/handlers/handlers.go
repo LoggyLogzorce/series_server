@@ -168,6 +168,75 @@ func (h *Handler) CreateSeries(w http.ResponseWriter, r *http.Request) {
 	h.respondJSON(w, 201, s)
 }
 
+// PUT /api/admin/series/{id} — update series metadata (title, description, year, genre).
+// Only the fields provided in the JSON body are changed; omitted fields keep their
+// current value.
+func (h *Handler) UpdateSeries(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/admin/series/"), 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid series id")
+		return
+	}
+
+	// ensure the series exists
+	var exists int
+	if err := h.DB.QueryRow(`SELECT 1 FROM series WHERE id = ?`, id).Scan(&exists); err == sql.ErrNoRows {
+		h.respondError(w, 404, "series not found")
+		return
+	} else if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var input models.UpdateSeriesInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		h.respondError(w, 400, "invalid JSON")
+		return
+	}
+	if input.Title != nil && *input.Title == "" {
+		h.respondError(w, 400, "title cannot be empty")
+		return
+	}
+
+	// build a dynamic SET clause from the provided fields
+	setClauses := []string{}
+	args := []interface{}{}
+	if input.Title != nil {
+		setClauses = append(setClauses, "title = ?")
+		args = append(args, *input.Title)
+	}
+	if input.Description != nil {
+		setClauses = append(setClauses, "description = ?")
+		args = append(args, *input.Description)
+	}
+	if input.Year != nil {
+		setClauses = append(setClauses, "year = ?")
+		args = append(args, *input.Year)
+	}
+	if input.Genre != nil {
+		setClauses = append(setClauses, "genre = ?")
+		args = append(args, *input.Genre)
+	}
+	if len(setClauses) == 0 {
+		h.respondError(w, 400, "no fields to update")
+		return
+	}
+	args = append(args, id)
+
+	query := `UPDATE series SET ` + strings.Join(setClauses, ", ") + ` WHERE id = ?`
+	if _, err := h.DB.Exec(query, args...); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	// return the updated series
+	var s models.Series
+	h.DB.QueryRow(`SELECT id, title, description, poster_path, year, genre, created_at FROM series WHERE id = ?`, id).
+		Scan(&s.ID, &s.Title, &s.Description, &s.PosterPath, &s.Year, &s.Genre, &s.CreatedAt)
+
+	h.respondJSON(w, 200, s)
+}
+
 // POST /api/admin/series/{id}/seasons — create a season
 func (h *Handler) CreateSeason(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
@@ -383,6 +452,10 @@ func (h *Handler) UploadEpisodeFiles(w http.ResponseWriter, r *http.Request) {
 	if err := h.generateSeriesPoster(seriesID, false); err != nil {
 		fmt.Printf("warning: cannot generate poster for series %d: %v\n", seriesID, err)
 	}
+	// best-effort: auto-generate an episode thumbnail from the first fragment if none yet
+	if err := h.generateEpisodeThumbnail(episodeID, false); err != nil {
+		fmt.Printf("warning: cannot generate thumbnail for episode %d: %v\n", episodeID, err)
+	}
 
 	// return updated episode
 	var e models.Episode
@@ -531,6 +604,10 @@ func (h *Handler) AppendEpisodeSegments(w http.ResponseWriter, r *http.Request) 
 	if err := h.generateSeriesPoster(seriesID, false); err != nil {
 		fmt.Printf("warning: cannot generate poster for series %d: %v\n", seriesID, err)
 	}
+	// best-effort: auto-generate an episode thumbnail from the first fragment if none yet
+	if err := h.generateEpisodeThumbnail(episodeID, false); err != nil {
+		fmt.Printf("warning: cannot generate thumbnail for episode %d: %v\n", episodeID, err)
+	}
 
 	// return updated episode
 	var e models.Episode
@@ -587,6 +664,81 @@ func (h *Handler) UploadPoster(w http.ResponseWriter, r *http.Request) {
 	h.DB.Exec(`UPDATE series SET poster_path = ? WHERE id = ?`, relPath, seriesID)
 
 	h.respondJSON(w, 200, map[string]string{"posterPath": relPath})
+}
+
+// POST /api/admin/episodes/{id}/poster — replace the cover (thumbnail) image of
+// an existing episode. Unlike the "thumbnail" field inside /upload or /segments,
+// this endpoint is dedicated to swapping just the cover without touching the
+// video files.
+func (h *Handler) UploadEpisodePoster(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// ["api", "admin", "episodes", "{id}", "poster"]
+	if len(parts) != 5 || parts[4] != "poster" {
+		h.respondError(w, 400, "invalid path")
+		return
+	}
+
+	episodeID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		h.respondError(w, 400, "invalid episode id")
+		return
+	}
+
+	var seasonID int64
+	err = h.DB.QueryRow(`SELECT season_id FROM episodes WHERE id = ?`, episodeID).Scan(&seasonID)
+	if err == sql.ErrNoRows {
+		h.respondError(w, 404, "episode not found")
+		return
+	}
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	var seriesID int64
+	err = h.DB.QueryRow(`SELECT series_id FROM seasons WHERE id = ?`, seasonID).Scan(&seriesID)
+	if err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		h.respondError(w, 400, "cannot parse multipart: "+err.Error())
+		return
+	}
+
+	file, header, err := r.FormFile("poster")
+	if err != nil {
+		h.respondError(w, 400, "poster file is required")
+		return
+	}
+	defer file.Close()
+
+	epDir := filepath.Join(h.MediaDir,
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seasonID),
+		fmt.Sprintf("episode_%d", episodeID),
+	)
+	if err := os.MkdirAll(epDir, 0755); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	dstPath := filepath.Join(epDir, header.Filename)
+	if err := saveFile(file, dstPath); err != nil {
+		h.respondError(w, 500, err.Error())
+		return
+	}
+
+	relPath := filepath.ToSlash(filepath.Join(
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seasonID),
+		fmt.Sprintf("episode_%d", episodeID),
+		header.Filename,
+	))
+	h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
+
+	h.respondJSON(w, 200, map[string]string{"thumbnailPath": relPath})
 }
 
 // DELETE /api/admin/series/{id} — delete a series and all its files

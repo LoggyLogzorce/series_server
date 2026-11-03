@@ -45,6 +45,16 @@ type CreateSeasonInput struct {
 	Title        string `json:"title"`
 }
 
+// UpdateSeriesInput holds the (optional) fields to update on an existing series.
+// Pointers are used so the client can update only the fields it provides — omitted
+// fields keep their current value.
+type UpdateSeriesInput struct {
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	Year        *int    `json:"year"`
+	Genre       *string `json:"genre"`
+}
+
 type CreateEpisodeInput struct {
 	SeasonID      int64   `json:"seasonId"`
 	EpisodeNumber int     `json:"episodeNumber"`

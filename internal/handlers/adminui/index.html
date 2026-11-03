@@ -553,6 +553,8 @@ async function showSeriesDetail(id) {
   if (data.error) { toast(data.error, 'error'); return; }
 
   const s = data.series;
+  window._seriesCache = window._seriesCache || {};
+  window._seriesCache[s.id] = s;
   const seasons = data.seasons || [];
 
   // load episodes for each season
@@ -596,10 +598,14 @@ async function showSeriesDetail(id) {
               ${season.episodes.map(ep => `
                 <div class="tree-item episode" style="margin-top:8px">
                   <div class="tree-label">
-                    <span class="tree-title">Серия ${ep.episodeNumber} · ${escapeHtml(ep.title)}</span>
+                    <span class="tree-title" style="display:flex;align-items:center;gap:8px">
+                      ${ep.thumbnailPath ? `<img src="${baseUrl}/media/${ep.thumbnailPath}" style="width:46px;height:30px;object-fit:cover;border-radius:4px;flex-shrink:0">` : ''}
+                      <span>Серия ${ep.episodeNumber} · ${escapeHtml(ep.title)}</span>
+                    </span>
                     <div style="display:flex;gap:6px;align-items:center">
                       ${ep.hlsMasterPath ? '<span class="badge badge-green">HLS</span>' : '<span class="badge badge-red">нет видео</span>'}
                       ${ep.hlsMasterPath ? '' : `<button class="btn btn-sm" onclick="uploadHlsToExisting(${ep.id})">&#8593; Загрузить HLS</button>`}
+                      <button class="btn btn-sm" onclick="replaceEpisodePoster(${ep.id})">&#128247; Обложка</button>
                       <button class="btn btn-sm" onclick="addFragmentsToExisting(${ep.id})">&#43; Фрагменты</button>
                       <span class="tree-meta">${formatDuration(ep.duration)}</span>
                     </div>
@@ -612,7 +618,9 @@ async function showSeriesDetail(id) {
         }
       </div>
       <div class="modal-footer">
-        <button class="btn btn-sm" onclick="generatePoster(${s.id}, this)">&#127912; Обложка</button>
+        <button class="btn btn-sm" onclick="editSeriesMetadata(${s.id})">&#9998; Изменить</button>
+        <button class="btn btn-sm" onclick="replaceSeriesPoster(${s.id})">&#128247; Заменить обложку</button>
+        <button class="btn btn-sm" onclick="generatePoster(${s.id}, this)">&#127912; Сгенерировать</button>
         <button class="btn btn-danger btn-sm" onclick="confirmDelete(${s.id}, '${escapeHtml(s.title)}')">Удалить сериал</button>
         <button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button>
       </div>
@@ -633,6 +641,138 @@ async function generatePoster(seriesId, btn) {
     showSeriesDetail(seriesId);
   } else {
     toast(data.error || 'Ошибка генерации', 'error');
+  }
+}
+
+// ---- Replace cover (poster) for series and episodes ----
+function openCoverModal(titleText, endpoint) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:460px">
+      <div class="modal-header">
+        <h3>${titleText}</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">
+          Выберите изображение (JPG/PNG). Оно заменит текущую обложку.
+        </p>
+        <div class="upload-zone" onclick="document.getElementById('coverFileInput').click()">
+          <div class="icon">&#128247;</div>
+          <div class="text">Нажмите для выбора файла</div>
+        </div>
+        <input type="file" id="coverFileInput" accept="image/*" class="hidden" onchange="onCoverSelected(this)">
+        <div id="coverPreview"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="doUploadCover('${endpoint}', this)">Загрузить</button>
+      </div>
+    </div>
+  `;
+  window._coverEndpoint = endpoint;
+  window._coverFile = null;
+  document.body.appendChild(modal);
+}
+
+function replaceSeriesPoster(seriesId) {
+  openCoverModal('Заменить обложку сериала', '/api/admin/series/' + seriesId + '/poster');
+}
+
+function replaceEpisodePoster(episodeId) {
+  openCoverModal('Заменить обложку серии', '/api/admin/episodes/' + episodeId + '/poster');
+}
+
+function onCoverSelected(input) {
+  if (!input.files[0]) return;
+  window._coverFile = input.files[0];
+  const el = document.getElementById('coverPreview');
+  el.innerHTML = `<div class="file-item"><span class="name">${input.files[0].name}</span><span class="size">${formatSize(input.files[0].size)}</span></div>`;
+}
+
+async function doUploadCover(endpoint, btn) {
+  if (!window._coverFile) { toast('Выберите файл', 'error'); return; }
+  btn.disabled = true;
+  const fd = new FormData();
+  fd.append('poster', window._coverFile);
+  const { status, data } = await apiAdmin('POST', endpoint, fd);
+  if (status === 200) {
+    toast('Обложка обновлена', 'success');
+    document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+    if (window._currentDetailSeriesId) showSeriesDetail(window._currentDetailSeriesId);
+  } else {
+    toast(data.error || 'Ошибка загрузки', 'error');
+    btn.disabled = false;
+  }
+}
+
+// ---- Edit series metadata ----
+function editSeriesMetadata(id) {
+  const s = (window._seriesCache && window._seriesCache[id]) || null;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="modal" style="max-width:480px">
+      <div class="modal-header">
+        <h3>Изменить метаданные сериала</h3>
+        <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Название *</label>
+          <input class="form-input" id="edit-title">
+        </div>
+        <div class="form-group">
+          <label>Описание</label>
+          <textarea class="form-textarea" id="edit-description"></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Год</label>
+            <input class="form-input" id="edit-year" type="number">
+          </div>
+          <div class="form-group">
+            <label>Жанр</label>
+            <input class="form-input" id="edit-genre">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="this.closest('.modal-overlay').remove()">Отмена</button>
+        <button class="btn btn-primary" onclick="saveSeriesMetadata(${id}, this)">Сохранить</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  if (s) {
+    modal.querySelector('#edit-title').value = s.title || '';
+    modal.querySelector('#edit-description').value = s.description || '';
+    modal.querySelector('#edit-year').value = s.year || '';
+    modal.querySelector('#edit-genre').value = s.genre || '';
+  }
+}
+
+async function saveSeriesMetadata(id, btn) {
+  const title = document.getElementById('edit-title').value.trim();
+  if (!title) { toast('Название обязательно', 'error'); return; }
+  const payload = {
+    title,
+    description: document.getElementById('edit-description').value,
+    year: parseInt(document.getElementById('edit-year').value, 10) || 0,
+    genre: document.getElementById('edit-genre').value.trim()
+  };
+  btn.disabled = true;
+  const { status, data } = await apiAdmin('PUT', '/api/admin/series/' + id, payload);
+  if (status === 200) {
+    toast('Метаданные обновлены', 'success');
+    document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+    if (window._currentDetailSeriesId) showSeriesDetail(window._currentDetailSeriesId);
+  } else {
+    toast(data.error || 'Ошибка сохранения', 'error');
+    btn.disabled = false;
   }
 }
 

@@ -76,7 +76,7 @@ func (h *Handler) generateSeriesPoster(seriesID int64, force bool) error {
 
 	// try ffmpeg first
 	if ffmpegPath, ferr := exec.LookPath("ffmpeg"); ferr == nil {
-		cmd := exec.Command(ffmpegPath, "-y", "-ss", "00:00:01", "-i", segment,
+		cmd := exec.Command(ffmpegPath, "-y", "-ss", "00:10:00", "-i", segment,
 			"-frames:v", "1", "-q:v", "3", posterPath)
 		if cerr := cmd.Run(); cerr == nil {
 			if fileExists(posterPath) {
@@ -92,6 +92,77 @@ func (h *Handler) generateSeriesPoster(seriesID int64, force bool) error {
 		return gErr
 	}
 	h.DB.Exec(`UPDATE series SET poster_path = ? WHERE id = ?`, relPath, seriesID)
+	return nil
+}
+
+// generateEpisodeThumbnail creates a thumbnail for a single episode if it doesn't
+// already have one. Priority: extract a real frame from the episode's first video
+// segment via ffmpeg; if ffmpeg is unavailable or fails, fall back to a
+// deterministic gradient image (the same fallback used for the series poster).
+//
+// episodeID — the episode to generate a thumbnail for
+// force      — if true, regenerate even when a thumbnail already exists
+func (h *Handler) generateEpisodeThumbnail(episodeID int64, force bool) error {
+	// skip if a thumbnail already exists and we're not forcing
+	var existing string
+	h.DB.QueryRow(`SELECT thumbnail_path FROM episodes WHERE id = ?`, episodeID).Scan(&existing)
+	if existing != "" && !force {
+		return nil
+	}
+
+	// resolve series_id + season_id for building the episode directory path
+	var seasonID, seriesID int64
+	if err := h.DB.QueryRow(`SELECT season_id FROM episodes WHERE id = ?`, episodeID).Scan(&seasonID); err != nil {
+		return err
+	}
+	if err := h.DB.QueryRow(`SELECT series_id FROM seasons WHERE id = ?`, seasonID).Scan(&seriesID); err != nil {
+		return err
+	}
+
+	epDir := filepath.Join(h.MediaDir,
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seasonID),
+		fmt.Sprintf("episode_%d", episodeID),
+	)
+	if err := os.MkdirAll(epDir, 0755); err != nil {
+		return err
+	}
+	thumbPath := filepath.Join(epDir, "thumbnail_auto.jpg")
+	relPath := filepath.ToSlash(filepath.Join(
+		fmt.Sprintf("series_%d", seriesID),
+		fmt.Sprintf("season_%d", seriesID),
+		fmt.Sprintf("episode_%d", episodeID),
+		"thumbnail_auto.jpg",
+	))
+
+	segment := findFirstSegment(epDir)
+	if segment == "" {
+		// no media yet — write the gradient fallback directly
+		if gErr := writeGradientPoster(thumbPath, ""); gErr != nil {
+			return gErr
+		}
+		h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
+		return nil
+	}
+
+	// try ffmpeg first (extract one frame from the first segment)
+	if ffmpegPath, ferr := exec.LookPath("ffmpeg"); ferr == nil {
+		cmd := exec.Command(ffmpegPath, "-y", "-ss", "00:10:00", "-i", segment,
+			"-frames:v", "1", "-q:v", "3", thumbPath)
+		if cerr := cmd.Run(); cerr == nil {
+			if fileExists(thumbPath) {
+				h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
+				return nil
+			}
+		}
+		// fall through to gradient on ffmpeg failure
+	}
+
+	// fallback: gradient image (no real frame available)
+	if gErr := writeGradientPoster(thumbPath, ""); gErr != nil {
+		return gErr
+	}
+	h.DB.Exec(`UPDATE episodes SET thumbnail_path = ? WHERE id = ?`, relPath, episodeID)
 	return nil
 }
 

@@ -145,6 +145,10 @@ func (h *Handler) handleAdminSeriesItem(w http.ResponseWriter, r *http.Request) 
 			h.DeleteSeries(w, r)
 			return
 		}
+		if r.Method == http.MethodPut {
+			h.UpdateSeries(w, r)
+			return
+		}
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
@@ -204,12 +208,15 @@ func (h *Handler) handleAdminEpisodes(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(path, "/")
 	// ["api", "admin", "episodes", "{id}", "upload" | "segments"]
 
-	if len(parts) == 5 && (parts[4] == "upload" || parts[4] == "segments") {
+	if len(parts) == 5 && (parts[4] == "upload" || parts[4] == "segments" || parts[4] == "poster") {
 		if r.Method == http.MethodPost {
-			if parts[4] == "upload" {
+			switch parts[4] {
+			case "upload":
 				h.UploadEpisodeFiles(w, r)
-			} else {
+			case "segments":
 				h.AppendEpisodeSegments(w, r)
+			case "poster":
+				h.UploadEpisodePoster(w, r)
 			}
 			return
 		}
